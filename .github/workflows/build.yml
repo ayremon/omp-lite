@@ -1,9 +1,10 @@
-# Once a day, builds and tests omp-lite for the latest omp and publishes it, unless it is already published.
+# Every hour, builds and tests omp-lite for the latest omp and publishes it, unless it is already published.
+# On other branches it only builds and tests.
 name: Build and release
 
 on:
   schedule:
-    - cron: "17 5 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       version:
@@ -13,12 +14,27 @@ on:
 permissions:
   contents: read
 
-concurrency: release
+concurrency: release-${{ github.ref }}
 
 jobs:
+  # GitHub turns off schedules in public repos after 60 days without activity. Enabling the workflow again prevents it.
+  keep-alive:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow enable build.yml --repo "$GITHUB_REPOSITORY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.check.outputs.version }}
       needed: ${{ steps.check.outputs.needed }}
@@ -34,9 +50,22 @@ jobs:
             VERSION=${tag#v}
           fi
           [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unrecognized omp version: $VERSION"; exit 1; }
-          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
-          if grep -qxF "v$VERSION" <<< "$published"; then needed=false; else needed=true; fi
-          echo "omp $VERSION, build needed: $needed" | tee -a "$GITHUB_STEP_SUMMARY"
+          needed=true
+          reason="not published yet"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+            if grep -qxF "v$VERSION" <<< "$published"; then needed=false; reason="already published"; fi
+          fi
+          if [ "$needed" = true ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            # omp publishes its native addon separately, so it can appear later than the release.
+            addon=https://registry.npmjs.org/@oh-my-pi/pi-natives-win32-arm64/-/pi-natives-win32-arm64-$VERSION.tgz
+            curl -fsSI -o /dev/null "$addon" || { needed=false; reason="waiting for the native addon"; }
+            # A broken patch fails every time: retry four times a day, not every hour.
+            failures=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --commit "$GITHUB_SHA" --status failure \
+              --created ">=$(date -u -d '6 hours ago' +%FT%TZ)" --json databaseId --jq length)
+            if [ "$failures" -gt 0 ]; then needed=false; reason="failed less than 6 hours ago"; fi
+          fi
+          echo "omp $VERSION, build needed: $needed ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
 
@@ -46,47 +75,28 @@ jobs:
     if: needs.check.outputs.needed == 'true'
     runs-on: windows-11-arm
     timeout-minutes: 30
-    defaults:
-      run:
-        shell: powershell
     steps:
       - uses: actions/checkout@v7
 
-      # The default TEMP can be a short 8.3 path, which does not match the paths Windows reports for processes.
-      - name: Use a long TEMP path
-        run: |
-          "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
 
-      - name: Download the official omp
+      - run: bun build.ts "$env:VERSION"
+        shell: powershell
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
-        run: |
-          $dir = "$env:LOCALAPPDATA\omp"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          gh release download "v$env:VERSION" --repo can1357/oh-my-pi --pattern omp-windows-arm64.exe --pattern SHA256SUMS.txt --dir $env:TEMP
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download omp.' }
-          $line = Select-String -Path "$env:TEMP\SHA256SUMS.txt" -Pattern '^([0-9a-f]{64})\s+\*?omp-windows-arm64\.exe$'
-          if (-not $line -or $line.Matches[0].Groups[1].Value -ne (Get-FileHash "$env:TEMP\omp-windows-arm64.exe").Hash) { throw 'omp failed checksum verification.' }
-          Move-Item "$env:TEMP\omp-windows-arm64.exe" "$dir\omp.exe"
-
-      - name: Build and test omp-lite
-        run: .\update-omp-lite.ps1 -NoUpdate
-
-      - name: Collect the executable
-        run: |
-          New-Item -ItemType Directory dist | Out-Null
-          Copy-Item "$env:LOCALAPPDATA\omp\omp-lite.exe" dist\omp-lite-windows-arm64.exe
 
       - uses: actions/upload-artifact@v7
         with:
           name: omp-lite-windows-arm64
-          path: dist/omp-lite-windows-arm64.exe
+          path: dist/
           if-no-files-found: error
           retention-days: 1
 
   publish:
     needs: [check, windows-arm64]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -96,8 +106,9 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: omp-lite-windows-arm64
+          pattern: omp-lite-*
           path: dist
+          merge-multiple: true
 
       - name: Publish the release
         shell: bash
@@ -105,13 +116,56 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
         run: |
-          cp LICENSE dist/
           cd dist
-          sha256sum omp-lite-windows-arm64.exe > SHA256SUMS.txt
+          sha256sum omp-lite-* > SHA256SUMS.txt
+          # Read by "omp-lite update".
+          for file in omp-lite-*; do
+            jq -n --arg name "$file" --argjson size "$(stat -c %s "$file")" --arg sha256 "$(sha256sum "$file" | cut -d' ' -f1)" '{($name): {$size, $sha256}}'
+          done | jq -s --arg version "$VERSION" '{$version, files: add}' > manifest.json
+          cat manifest.json
+          cp ../LICENSE .
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows on ARM64. Built and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
 
-          See the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install) to install it and for its limitations.
+          To install it, see the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install). If you already have it, run \`omp-lite update\`.
           EOF
-          gh release create "v$VERSION" omp-lite-windows-arm64.exe SHA256SUMS.txt LICENSE \
+          gh release create "v$VERSION" omp-lite-* SHA256SUMS.txt manifest.json LICENSE \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "omp-lite $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+
+  # Keeps one issue open while releases are failing. GitHub emails it to the owner, who is assigned to it.
+  report:
+    needs: [check, windows-arm64, publish]
+    if: always() && github.ref == 'refs/heads/main' && (failure() || needs.publish.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      issues: write
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.check.outputs.version }}
+          PUBLISHED: ${{ needs.publish.result == 'success' }}
+        run: |
+          title="omp-lite could not be released"
+          run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          open=$(gh issue list --state open --author "app/github-actions" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          if [ "$PUBLISHED" = true ]; then
+            [ -z "$open" ] || gh issue close "$open" --comment "Fixed: omp-lite $VERSION was released by $run_url"
+            exit 0
+          fi
+          [ -z "$open" ] || { echo "Issue #$open is already open."; exit 0; }
+          job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.conclusion == "failure")][0].id')
+          {
+            echo "Building omp-lite for omp ${VERSION:-(unknown version)} failed: $run_url"
+            echo
+            echo "The last release still works. The build is retried every 6 hours, and this issue closes by itself once a release succeeds."
+            echo "If the log says \`patch does not apply\`, omp changed the code that omp-lite patches: see \"When the patch no longer applies\" in AGENTS.md."
+            echo
+            echo '```'
+            gh api "repos/$GH_REPO/actions/jobs/$job/logs" | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' | grep -B 25 -m 1 '##\[error\]' | cut -c1-300
+            echo '```'
+          } > "$RUNNER_TEMP/issue.md"
+          gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --assignee "$GITHUB_REPOSITORY_OWNER"

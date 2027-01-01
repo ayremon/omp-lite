@@ -1,22 +1,26 @@
 # omp-lite
 
-A low-memory build of [omp](https://github.com/can1357/oh-my-pi) for Windows ARM64: compiled ahead of time by Bun, with a more aggressive garbage collector. Everything works as in omp except old Pi extensions. It is installed next to the official build as `%LOCALAPPDATA%\omp\omp-lite.exe` and shares its settings, credentials, and sessions.
+A low-memory build of [omp](https://github.com/can1357/oh-my-pi) for Windows ARM64: compiled ahead of time by Bun, with a more aggressive garbage collector. Everything works as in omp except old Pi extensions. It does not need omp, but must also work next to it without conflicts.
+
+GitHub Actions builds and publishes it. Users run `omp-lite update`, which downloads the latest release of this repo.
 
 ## Files
 
-- `update.cmd`: what the user double-clicks. Runs the script below, then pauses.
-- `update-omp-lite.ps1`: updates omp and Bun, builds, tests, installs. Agents run this one; `update.cmd` waits for a key.
-  - `-NoUpdate` skips `omp update`. `-Force` rebuilds even if nothing changed.
 - `omp-lite-v<version>.patch`: all changes to omp's source. The version is the one it was made for; it is also tried on later ones.
+- `build.ts`: downloads omp, applies the patch, compiles, tests, and writes the executable to `dist/`. `bun build.ts [omp version]`, default the latest.
 - `check.ts`: runs a built executable against a fake model and checks the real tools, `eval`, secret hiding, and subagents. The smoke test misses failures in these.
-- `bun.exe`: downloaded by the script, ignored by git (over GitHub's 100 MB limit).
-- `.github/workflows/build.yml`: once a day, builds the latest omp on GitHub with the same script, and publishes it as release `v<omp version>`. Versions already released are skipped; to rebuild one, delete its release and tag, then run the workflow with that version. Only the `publish` job may write to the repo, because the build runs third-party code.
+- `check-update.ts`: runs `omp-lite update` against fake releases. It must replace only itself, never the official omp.
+- `.github/workflows/build.yml`: every hour, builds the latest omp and publishes it as release `v<omp version>` with a `manifest.json`, which `omp-lite update` reads.
+  - Versions already released are skipped. To rebuild one, delete its release and tag, then run the workflow with that version. Installed copies see no new version then: they need `omp-lite update --force`.
+  - On other branches it only builds and tests: `gh workflow run build.yml --ref <branch>`.
+  - When a release fails, it opens an issue assigned to the owner. It closes the issue after the next success.
+  - Only the `publish` job may write to the repo's contents, because the build runs third-party code.
 
 ## Rules
 
-- Prefer building on GitHub: `gh workflow run build.yml`. It publishes the result if all tests pass.
-- **Local builds can crash the machine.** One build needs about 2 GB of free commit, and Windows without a page file has none to spare: a build next to a test session once took down the desktop. Never run two builds at once, never build while a test session is open, and never lower `$MinFreeMemoryMB` to get past the check.
-- **Never test on the installed copy.** Point `LOCALAPPDATA` at a scratch folder holding `omp\omp.exe` and `omp\omp-lite.exe`, then run the script with `-NoUpdate -Force`. The user's own sessions may be running from the real folder.
+- **Test on GitHub, on a branch.** Merge to `main` only what passes there: `main` publishes to every user.
+- **Local builds can crash a small machine.** One needs about 2 GB of free commit, and Windows without a page file has none to spare: a build next to a test session once took down a 4 GB desktop. Never run two builds at once.
+- **Never test on an installed copy.** The user's own sessions may be running from it.
 - Stop every process you start, by path. An interactive omp-lite is three processes, and its daemon outlives it.
 - omp-lite stops with `--preload can't be used` when started from a shell inside omp. Clear `BUN_OPTIONS` first, in PowerShell: `$env:BUN_OPTIONS = $null`.
 - Keep exactly one patch file, with LF line endings. `.gitattributes` protects it.
@@ -24,19 +28,28 @@ A low-memory build of [omp](https://github.com/can1357/oh-my-pi) for Windows ARM
 
 ## When the patch no longer applies
 
-1. Clone the new omp tag to a scratch folder and run `git apply --reject <patch>`.
+1. Clone the new omp tag to a scratch folder with `-c core.autocrlf=false`, and run `git apply --reject <patch>`.
 2. Fix the rejected hunks by hand, then delete the `.rej` files.
-3. Run `git add -N packages/coding-agent/scripts/build-lowmem.ts`, then `git diff --binary --output=omp-lite-v<new version>.patch`. Do not use `>` in Windows PowerShell: it writes UTF-16, which git rejects.
-4. Replace the old patch file, then test as described above.
+3. Run `git add -N .`, then `git diff --binary --output=omp-lite-v<new version>.patch`. Do not use `>` in Windows PowerShell: it writes UTF-16, which git rejects.
+4. Replace the old patch file, then test on a branch.
 
-Keep the patch small. It changes one omp file, `restart-supervisor.ts`, and adds `build-lowmem.ts`. Every other omp file it touches is another way for an update to break it.
+Keep the patch small: every omp file it touches is another way for an omp release to break it. It changes:
+
+- `restart-supervisor.ts`: sets the garbage collector variables. JavaScriptCore reads them before any JavaScript runs, so the supervisor sets them for its child. `omp-lite -p`, RPC mode, and other systems have no supervisor, so they do not get them.
+- `build-service.ts` and the new `lite-releases.ts`: look for updates in this repo's releases. `OMP_LITE_RELEASES_URL` replaces the address.
+- `update-cli.ts`: updates the running executable. omp updates the `omp` it finds on PATH, which would overwrite the official one.
+- `update-notice.tsx`: says `omp-lite update`.
+- `dirs.ts`: keeps update state in `~/.omp/update-lite`. With a shared folder, each would report the other's updates as its own.
+- `build-lowmem.ts`, new: the compiler options.
+
+Do not rename `APP_NAME`: omp also uses it to check versions and to name downloads.
 
 ## Why it is built this way
 
-- The garbage collector settings are environment variables that JavaScriptCore reads before any JavaScript runs, so omp's restart supervisor sets them for its child. They do not apply to `omp-lite -p` or RPC mode, which have no supervisor.
 - `functionSource: true` is required by the browser tools, and `aotAllowCodeFromDisk: true` by `eval`.
 - The legacy Pi extension plugin is left out because it crashes Bun 1.5.0's AOT compiler. Old Pi extensions do not work.
 - Heavy computation inside `eval` is about 40 times slower than in omp: there is no JIT.
+- Settings, credentials, sessions, and the background daemon are shared with omp on purpose. omp supports different versions sharing them: the newest one takes over the daemon.
 
 Measured on omp 19.9.1, private memory of all processes, same 40-tool-call session:
 

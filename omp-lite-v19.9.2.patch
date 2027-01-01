@@ -1,0 +1,222 @@
+diff --git a/packages/coding-agent/scripts/build-lowmem.ts b/packages/coding-agent/scripts/build-lowmem.ts
+new file mode 100644
+index 0000000..f17884e
+--- /dev/null
++++ b/packages/coding-agent/scripts/build-lowmem.ts
+@@ -0,0 +1,54 @@
++#!/usr/bin/env bun
++// Builds omp-lite: the release pipeline of compile-binary.ts with Bun's AOT compiler and memory-saving options.
++// usage: bun scripts/build-lowmem.ts <outfile>
++import * as path from "node:path";
++import { USER_AGENT } from "@oh-my-pi/pi-utils/dirs";
++import { embeddedAddonFiles } from "../../natives/scripts/embed-native";
++import { COMPILED_EXTERNAL_DEPENDENCIES } from "./compile-binary";
++import { embeddedRelayExtensionFiles } from "./embed-relay-extension";
++import { buildDocsIndexPayload } from "./generate-docs-index";
++import { createJsonParsePlugin } from "./json-parse-plugin";
++
++const outfile = process.argv[2];
++if (!outfile) throw new Error("usage: bun scripts/build-lowmem.ts <outfile>");
++const packageDir = path.join(import.meta.dir, "..");
++const started = performance.now();
++
++const output = await Bun.build({
++	entrypoints: [path.join(packageDir, "src", "cli.ts")],
++	root: path.join(packageDir, "..", ".."),
++	external: [...COMPILED_EXTERNAL_DEPENDENCIES],
++	files: {
++		...(await embeddedAddonFiles({ platform: process.platform, arch: process.arch })),
++		...(await embeddedRelayExtensionFiles()),
++	},
++	define: {
++		"process.env.PI_COMPILED": JSON.stringify("true"),
++		"process.env.PI_DOCS_EMBED": JSON.stringify((await buildDocsIndexPayload()).payload),
++	},
++	format: "esm",
++	splitting: true,
++	naming: { chunk: "chunks/[dir]/[name]-[hash].[ext]" },
++	minify: { identifiers: true, whitespace: true, syntax: true, keepNames: true },
++	// The legacy-Pi plugin is left out: it panics Bun 1.5.0's AOT compiler ("bound without BindOptions::runtime").
++	plugins: [createJsonParsePlugin()],
++	compile: {
++		execArgv: ["--smol", `--user-agent=${USER_AGENT}`],
++		outfile: path.resolve(outfile),
++		autoloadBunfig: false,
++		autoloadDotenv: false,
++		autoloadTsconfig: false,
++		autoloadPackageJson: false,
++		aot: true,
++		// Eval and the browser tools read their own functions' source at run time.
++		functionSource: true,
++		trim: { locales: ["en"] },
++		// The JS eval kernel loads its touch hook and user modules from disk.
++		aotAllowCodeFromDisk: true,
++	},
++	throw: false,
++});
++// A successful build still logs about a hundred harmless notes.
++if (!output.success) for (const log of output.logs.slice(0, 60)) console.log(String(log).slice(0, 600));
++console.log(`success=${output.success} logs=${output.logs.length} seconds=${((performance.now() - started) / 1000).toFixed(1)}`);
++if (!output.success) process.exit(1);
+diff --git a/packages/coding-agent/src/cli/build-service.ts b/packages/coding-agent/src/cli/build-service.ts
+index 4fafe31..2bdf7c4 100644
+--- a/packages/coding-agent/src/cli/build-service.ts
++++ b/packages/coding-agent/src/cli/build-service.ts
+@@ -34,6 +34,7 @@ import {
+ 	STENCIL_RELEASE_KEYS,
+ 	verifyBuildManifest,
+ } from "./build-manifest";
++import { fetchLiteBuild } from "./lite-releases";
+ 
+ export type UpdateChannel = "stable" | "canary";
+ 
+@@ -264,6 +265,7 @@ function mapFetchError(err: unknown, timeoutMessage: string): unknown {
+ export async function fetchBuild(selector: BuildSelector, options: FetchBuildOptions = {}): Promise<BuildAnswer> {
+ 	const product = options.product ?? OMP_BUILD;
+ 	const host = options.host ?? (await currentBuildHost());
++	if (product === OMP_BUILD) return fetchLiteBuild(selector, host, options);
+ 	const origin = buildServiceUrl();
+ 	const timeoutMs = options.timeoutMs ?? BUILD_CHECK_TIMEOUT_MS;
+ 	const channel = "channel" in selector ? selector.channel : undefined;
+diff --git a/packages/coding-agent/src/cli/lite-releases.ts b/packages/coding-agent/src/cli/lite-releases.ts
+new file mode 100644
+index 0000000..74f0657
+--- /dev/null
++++ b/packages/coding-agent/src/cli/lite-releases.ts
+@@ -0,0 +1,40 @@
++/**
++ * Update source of omp-lite: its own GitHub releases, never omp's builds.
++ *
++ * Each release carries `manifest.json` next to the executables:
++ * `{ "version": "1.2.3", "files": { "<file name>": { "size": 1, "sha256": "<hex>" } } }`.
++ */
++import { $env, isRecord } from "@oh-my-pi/pi-utils";
++import { withTimeoutSignal } from "../utils/fetch-timeout";
++import type { BuildAnswer, BuildHost, BuildSelector, FetchBuildOptions } from "./build-service";
++
++const DEFAULT_RELEASES_URL = "https://github.com/ayremon/omp-lite/releases";
++
++/** The omp-lite build for `host`; `OMP_LITE_RELEASES_URL` replaces the GitHub releases page. */
++export async function fetchLiteBuild(
++	selector: BuildSelector,
++	host: BuildHost,
++	options: FetchBuildOptions,
++): Promise<BuildAnswer> {
++	if ("channel" in selector && selector.channel !== "stable") {
++		throw new Error("omp-lite has no canary channel. Try `omp-lite update --stable`.");
++	}
++	const releases = $env.OMP_LITE_RELEASES_URL || DEFAULT_RELEASES_URL;
++	const url = `${releases}/${"version" in selector ? `download/v${selector.version}` : "latest/download"}/manifest.json`;
++	const response = await (options.fetchImpl ?? fetch)(url, { signal: withTimeoutSignal(options.timeoutMs ?? 30_000) });
++	if (!response.ok) throw new Error(`${url} answered ${response.status} ${response.statusText}`);
++	const manifest: unknown = await response.json();
++	const name = `omp-lite-${host.asset}${host.windows ? ".exe" : ""}`;
++	if (!isRecord(manifest) || typeof manifest.version !== "string" || !isRecord(manifest.files)) {
++		throw new Error(`Invalid omp-lite manifest at ${url}`);
++	}
++	const file = manifest.files[name];
++	if (!isRecord(file) || typeof file.size !== "number" || typeof file.sha256 !== "string") {
++		throw new Error(`omp-lite ${manifest.version} has no build for this computer (${name})`);
++	}
++	return {
++		version: manifest.version,
++		file: { name, size: file.size, sha256: file.sha256 },
++		download: `${releases}/download/v${manifest.version}/${name}`,
++	};
++}
+diff --git a/packages/coding-agent/src/cli/restart-supervisor.ts b/packages/coding-agent/src/cli/restart-supervisor.ts
+index 784ea45..e1f3d28 100644
+--- a/packages/coding-agent/src/cli/restart-supervisor.ts
++++ b/packages/coding-agent/src/cli/restart-supervisor.ts
+@@ -14,6 +14,21 @@ let launcherArgv0: string | undefined;
+  */
+ const IPC_CHANNEL_ENV = ["NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE"] as const;
+ 
++/**
++ * JavaScriptCore tuning for the interactive process: collect early and grow the
++ * heap slowly, trading CPU for memory. JSC reads these before any JavaScript
++ * runs, so only the parent can set them. The child drops them again once
++ * attached: programs it starts must not inherit them.
++ */
++const LOW_MEMORY_ENV: Readonly<Record<string, string>> = {
++	BUN_JSC_forceRAMSize: String(256 * 1024 * 1024),
++	BUN_JSC_numberOfGCMarkers: "1",
++	BUN_JSC_smallHeapGrowthFactor: "1.1",
++	BUN_JSC_mediumHeapGrowthFactor: "1.1",
++	BUN_JSC_largeHeapGrowthFactor: "1.1",
++	BUN_JSC_miniVMHeapGrowthFactor: "1.1",
++};
++
+ interface Launch {
+ 	cmd: string[];
+ 	cwd?: string;
+@@ -39,7 +54,7 @@ export function attachRestartSupervisor(): boolean {
+ 		void postmortem.quit(1);
+ 	});
+ 	process.channel?.unref();
+-	unsetEnv(IPC_CHANNEL_ENV);
++	unsetEnv([...IPC_CHANNEL_ENV, ...Object.keys(LOW_MEMORY_ENV)]);
+ 	return true;
+ }
+ 
+@@ -71,7 +86,7 @@ export async function superviseRestarts(cmd: string[], resumeToken: string | und
+ 		const closed = Promise.withResolvers<void>();
+ 		const child = Bun.spawn([...launch.cmd, SUPERVISED_ARG, launcher], {
+ 			cwd: launch.cwd,
+-			env: launch.env,
++			env: { ...launch.env, ...LOW_MEMORY_ENV },
+ 			stdin: "inherit",
+ 			stdout: "inherit",
+ 			stderr: "inherit",
+diff --git a/packages/coding-agent/src/cli/update-cli.ts b/packages/coding-agent/src/cli/update-cli.ts
+index 4c7a963..f215fcf 100644
+--- a/packages/coding-agent/src/cli/update-cli.ts
++++ b/packages/coding-agent/src/cli/update-cli.ts
+@@ -1038,10 +1038,10 @@ async function pruneBunCacheAfterGlobalInstall(): Promise<BunInstallCachePruneRe
+ }
+ 
+ /**
+- * Resolve the path that `omp` maps to in the user's PATH.
++ * The executable an update acts on: this one. `omp` on PATH is the official build.
+  */
+ function resolveOmpPath(): string | undefined {
+-	return $which(APP_NAME) ?? undefined;
++	return process.execPath;
+ }
+ 
+ /**
+@@ -1128,7 +1128,7 @@ async function validateExistingUpdateTarget(targetPath: string): Promise<void> {
+ export async function verifyInstalledVersion(expectedVersion: string): Promise<InstalledVersionVerification> {
+ 	// A fresh lookup: the install may have moved what PATH resolves to (a Windows
+ 	// shim takeover retires `omp.cmd` for `omp.exe`) since the target was resolved.
+-	const ompPath = $which(APP_NAME, { cache: WhichCachePolicy.Fresh }) ?? undefined;
++	const ompPath = resolveOmpPath();
+ 	if (!ompPath) return { ok: false };
+ 	// A mise shim is a symlink to mise itself, which only acts as omp when run by the
+ 	// shim's name: follow it to the install, or run an unresolved shim as is.
+diff --git a/packages/coding-agent/src/modes/interactive/update-notice.tsx b/packages/coding-agent/src/modes/interactive/update-notice.tsx
+index b606fa4..89813d7 100644
+--- a/packages/coding-agent/src/modes/interactive/update-notice.tsx
++++ b/packages/coding-agent/src/modes/interactive/update-notice.tsx
+@@ -10,7 +10,7 @@ import { bold } from "@oh-my-pi/pi-tui/theme/theme";
+ import { AnsiText } from "../../ui/transcript/ansi-text";
+ import { Notice } from "../../ui/transcript/messages/notices";
+ 
+-const UPDATE_COMMAND = "omp update";
++const UPDATE_COMMAND = "omp-lite update";
+ 
+ export function UpdateNotice(props: { readonly version: string }): JSXNode {
+ 	const prefix = `New version ${props.version} is available. Run: `;
+diff --git a/packages/utils/src/dirs.ts b/packages/utils/src/dirs.ts
+index 425d28a..dd91081 100644
+--- a/packages/utils/src/dirs.ts
++++ b/packages/utils/src/dirs.ts
+@@ -823,7 +823,7 @@ export function getDebugSignalDir(): string {
+  * installs (`omp update`, auto-update) from running at once.
+  */
+ export function getUpdateStateDir(): string {
+-	return dirs.rootSubdir("update", "state");
++	return dirs.rootSubdir("update-lite", "state");
+ }
+ 
+ /**

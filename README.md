@@ -18,34 +18,47 @@ Measured with omp 19.9.1 on one 4 GB Windows 11 virtual machine, two runs each, 
 
 ## Install
 
-You need Windows on ARM64 and the official omp, installed with its [Windows install script](https://github.com/can1357/oh-my-pi#readme).
-
-Close omp-lite if it is running, then download the [latest release](https://github.com/ayremon/omp-lite/releases/latest) next to `omp.exe`:
+You need Windows on ARM64. You do not need the official omp. In PowerShell:
 
 ```powershell
-curl.exe -fL -o "$env:LOCALAPPDATA\omp\omp-lite.exe" https://github.com/ayremon/omp-lite/releases/latest/download/omp-lite-windows-arm64.exe
+$dir = "$env:LOCALAPPDATA\omp-lite"
+New-Item -ItemType Directory -Force $dir | Out-Null
+curl.exe -fL -o "$dir\omp-lite.exe" https://github.com/ayremon/omp-lite/releases/latest/download/omp-lite-windows-arm64.exe
+$path = [Environment]::GetEnvironmentVariable('Path', 'User')
+if (($path -split ';') -notcontains $dir) { [Environment]::SetEnvironmentVariable('Path', "$path;$dir", 'User') }
 ```
 
-Then run `omp-lite`. Your official omp stays available as `omp`. Both share the same settings, credentials, and sessions.
-
-**To update**, run the same command again. GitHub Actions checks for a new omp once a day, and publishes omp-lite only if it builds and passes every test. Ignore the `omp update` notice inside omp-lite: that command, and `omp-lite update`, update only the official omp.
+Open a new terminal and run `omp-lite`.
 
 The executable is not signed, so Windows may warn you if you download it with a browser. Each release includes its SHA-256 checksum.
 
+## Update
+
+```powershell
+omp-lite update
+```
+
+omp-lite tells you at startup when there is a new release. GitHub Actions checks for a new omp every hour, and publishes omp-lite only if it builds and passes every test.
+
+## Using it alongside omp
+
+You can install both, and even run them at the same time. Each one updates only itself. They share settings, credentials, and sessions, so you can start a session in one and continue it in the other.
+
 ## Build it yourself
 
-You also need [Git](https://git-scm.com/download/win) and at least 2,300 MB of free memory. Bun is downloaded for you.
+You need [Git](https://git-scm.com/download/win), [Bun](https://bun.sh) 1.5 or later, and about 2 GB of free memory.
 
 ```powershell
 git clone https://github.com/ayremon/omp-lite.git
-.\omp-lite\update.cmd
+cd omp-lite
+bun build.ts
 ```
 
-This updates omp, then builds, tests, and installs omp-lite. The previous build is kept as `omp-lite.exe.old`. Double-click `update.cmd` to update later: it rebuilds only when omp or Bun has changed.
+The tested executable is written to `dist`.
 
 ## Uninstall
 
-Delete `omp-lite.exe` and `omp-lite.exe.old` from `%LOCALAPPDATA%\omp`.
+Delete `%LOCALAPPDATA%\omp-lite`. Your settings and sessions are in `%USERPROFILE%\.omp`, shared with omp.
 
 ## Limitations
 

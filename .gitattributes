@@ -1,3 +1,2 @@
 # git apply rejects the patch if its line endings are converted.
 *.patch -text
-*.cmd text eol=crlf
