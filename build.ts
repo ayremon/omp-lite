@@ -54,6 +54,11 @@ const profile = { ...process.env, USERPROFILE: home, HOME: home };
 const reported = (await $`${built} --version`.env(profile).text()).trim();
 if (reported !== `omp/${version}`) throw new Error(`The executable reports "${reported}" instead of omp/${version}`);
 await $`${built} --smoke-test`.env(profile);
+if (platform === "win32") {
+	// Task Manager shows this as the process name; without it the executable appears as Bun.
+	const name = (await $`powershell -NoProfile -Command ${`(Get-Item '${built}').VersionInfo.FileDescription`}`.text()).trim();
+	if (name !== "omp-lite") throw new Error(`The executable is named "${name}" instead of omp-lite`);
+}
 await $`bun ${path.join(root, "check.ts")} ${built} ${path.join(work, "check")}`;
 await $`bun ${path.join(root, "check-update.ts")} ${built} ${path.join(work, "check-update")}`;
 

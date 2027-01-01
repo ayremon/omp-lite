@@ -1,14 +1,14 @@
 diff --git a/packages/coding-agent/scripts/build-lowmem.ts b/packages/coding-agent/scripts/build-lowmem.ts
 new file mode 100644
-index 0000000..f17884e
+index 0000000..e961a82
 --- /dev/null
 +++ b/packages/coding-agent/scripts/build-lowmem.ts
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,66 @@
 +#!/usr/bin/env bun
 +// Builds omp-lite: the release pipeline of compile-binary.ts with Bun's AOT compiler and memory-saving options.
 +// usage: bun scripts/build-lowmem.ts <outfile>
 +import * as path from "node:path";
-+import { USER_AGENT } from "@oh-my-pi/pi-utils/dirs";
++import { USER_AGENT, VERSION } from "@oh-my-pi/pi-utils/dirs";
 +import { embeddedAddonFiles } from "../../natives/scripts/embed-native";
 +import { COMPILED_EXTERNAL_DEPENDENCIES } from "./compile-binary";
 +import { embeddedRelayExtensionFiles } from "./embed-relay-extension";
@@ -51,6 +51,18 @@ index 0000000..f17884e
 +		trim: { locales: ["en"] },
 +		// The JS eval kernel loads its touch hook and user modules from disk.
 +		aotAllowCodeFromDisk: true,
++		// Task Manager shows the description as the process name. Not omp's own branding helper: it moves the
++		// payload section after the build, which is only known to be safe without AOT code.
++		...(process.platform === "win32" && {
++			windows: {
++				icon: path.join(packageDir, "assets", "omp.ico"),
++				title: "omp-lite",
++				description: "omp-lite",
++				publisher: "omp-lite (unofficial)",
++				version: VERSION,
++				copyright: "MIT License",
++			},
++		}),
 +	},
 +	throw: false,
 +});
