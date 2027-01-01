@@ -158,7 +158,6 @@ jobs:
             [ -z "$open" ] || gh issue close "$open" --comment "Fixed: omp-lite $VERSION was released by $run_url"
             exit 0
           fi
-          [ -z "$open" ] || { echo "Issue #$open is already open."; exit 0; }
           job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")][0].id')
           log=$RUNNER_TEMP/job.log
           gh api --allow-escape-sequences "repos/$GH_REPO/actions/jobs/$job/logs" | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' | cut -c1-300 > "$log"
@@ -172,4 +171,9 @@ jobs:
             grep -B 35 '##\[error\]Process completed' "$log" || tail -n 35 "$log"
             echo '```'
           } > "$RUNNER_TEMP/issue.md"
-          gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --assignee "$GITHUB_REPOSITORY_OWNER"
+          if [ -n "$open" ]; then
+            # Editing sends no email, so a problem that stays is reported only once.
+            gh issue edit "$open" --body-file "$RUNNER_TEMP/issue.md"
+          else
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --assignee "$GITHUB_REPOSITORY_OWNER"
+          fi
