@@ -1,0 +1,58 @@
+# Builds and tests omp-lite on GitHub, so that users' machines do not have to.
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: omp version to build, such as 19.9.2. Leave empty for the latest.
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v7
+
+      # The default TEMP can be a short 8.3 path, which does not match the paths Windows reports for processes.
+      - name: Use a long TEMP path
+        run: |
+          "TEMP=$env:RUNNER_TEMP", "TMP=$env:RUNNER_TEMP" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Download the official omp
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          $dir = "$env:LOCALAPPDATA\omp"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $tag = if ($env:VERSION) { @("v$env:VERSION") } else { @() }
+          gh release download @tag --repo can1357/oh-my-pi --pattern omp-windows-arm64.exe --pattern SHA256SUMS.txt --dir $env:TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download omp.' }
+          $line = Select-String -Path "$env:TEMP\SHA256SUMS.txt" -Pattern '^([0-9a-f]{64})\s+\*?omp-windows-arm64\.exe$'
+          if (-not $line -or $line.Matches[0].Groups[1].Value -ne (Get-FileHash "$env:TEMP\omp-windows-arm64.exe").Hash) { throw 'omp failed checksum verification.' }
+          Move-Item "$env:TEMP\omp-windows-arm64.exe" "$dir\omp.exe"
+
+      - name: Build and test omp-lite
+        run: .\update-omp-lite.ps1 -NoUpdate
+
+      - name: Collect the executable
+        run: |
+          $exe = "$env:LOCALAPPDATA\omp\omp-lite.exe"
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item $exe dist\omp-lite-windows-arm64.exe
+          "$(& $exe --version), $((Get-Item $exe).Length) bytes, SHA-256 $((Get-FileHash $exe).Hash.ToLower())"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: omp-lite-windows-arm64
+          path: dist/omp-lite-windows-arm64.exe
+          if-no-files-found: error
+          retention-days: 7
