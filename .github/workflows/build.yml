@@ -135,7 +135,8 @@ jobs:
   # Keeps one issue open while releases are failing. GitHub emails it to the owner, who is assigned to it.
   report:
     needs: [check, windows-arm64, publish]
-    if: always() && github.ref == 'refs/heads/main' && (failure() || needs.publish.result == 'success')
+    # A job that runs out of time counts as cancelled, not failed.
+    if: "!cancelled() && github.ref == 'refs/heads/main' && (failure() || contains(needs.*.result, 'cancelled') || needs.publish.result == 'success')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -157,7 +158,9 @@ jobs:
             exit 0
           fi
           [ -z "$open" ] || { echo "Issue #$open is already open."; exit 0; }
-          job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.conclusion == "failure")][0].id')
+          job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")][0].id')
+          log=$RUNNER_TEMP/job.log
+          gh api --allow-escape-sequences "repos/$GH_REPO/actions/jobs/$job/logs" | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' | cut -c1-300 > "$log"
           {
             echo "Building omp-lite for omp ${VERSION:-(unknown version)} failed: $run_url"
             echo
@@ -165,7 +168,7 @@ jobs:
             echo "If the log says \`patch does not apply\`, omp changed the code that omp-lite patches: see \"When the patch no longer applies\" in AGENTS.md."
             echo
             echo '```'
-            gh api "repos/$GH_REPO/actions/jobs/$job/logs" | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' | grep -B 25 -m 1 '##\[error\]' | cut -c1-300
+            grep -B 35 '##\[error\]Process completed' "$log" || tail -n 35 "$log"
             echo '```'
           } > "$RUNNER_TEMP/issue.md"
           gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --assignee "$GITHUB_REPOSITORY_OWNER"
