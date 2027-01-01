@@ -152,7 +152,8 @@ jobs:
         run: |
           title="omp-lite could not be released"
           run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
-          open=$(gh issue list --state open --author "app/github-actions" --json number,title --jq "[.[] | select(.title == \"$title\")][0].number // empty")
+          # Not "gh issue list --author": it searches an index that can miss recent issues.
+          open=$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq "[.[] | select(.title == \"$title\")][0].number // empty")
           if [ "$PUBLISHED" = true ]; then
             [ -z "$open" ] || gh issue close "$open" --comment "Fixed: omp-lite $VERSION was released by $run_url"
             exit 0
