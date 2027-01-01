@@ -1,0 +1,103 @@
+diff --git a/packages/coding-agent/scripts/build-lowmem.ts b/packages/coding-agent/scripts/build-lowmem.ts
+new file mode 100644
+index 0000000..1c56a6d
+--- /dev/null
++++ b/packages/coding-agent/scripts/build-lowmem.ts
+@@ -0,0 +1,53 @@
++#!/usr/bin/env bun
++// Builds omp-lite: the release pipeline of compile-binary.ts with Bun's AOT compiler and memory-saving options.
++// usage: bun scripts/build-lowmem.ts <outfile>
++import * as path from "node:path";
++import { USER_AGENT } from "@oh-my-pi/pi-utils/dirs";
++import { embeddedAddonFiles } from "../../natives/scripts/embed-native";
++import { COMPILED_EXTERNAL_DEPENDENCIES } from "./compile-binary";
++import { embeddedRelayExtensionFiles } from "./embed-relay-extension";
++import { buildDocsIndexPayload } from "./generate-docs-index";
++import { createJsonParsePlugin } from "./json-parse-plugin";
++
++const outfile = process.argv[2];
++if (!outfile) throw new Error("usage: bun scripts/build-lowmem.ts <outfile>");
++const packageDir = path.join(import.meta.dir, "..");
++const started = performance.now();
++
++const output = await Bun.build({
++	entrypoints: [path.join(packageDir, "src", "cli.ts")],
++	root: path.join(packageDir, "..", ".."),
++	external: [...COMPILED_EXTERNAL_DEPENDENCIES],
++	files: {
++		...(await embeddedAddonFiles({ platform: process.platform, arch: process.arch })),
++		...(await embeddedRelayExtensionFiles()),
++	},
++	define: {
++		"process.env.PI_COMPILED": JSON.stringify("true"),
++		"process.env.PI_DOCS_EMBED": JSON.stringify((await buildDocsIndexPayload()).payload),
++	},
++	format: "esm",
++	splitting: true,
++	naming: { chunk: "chunks/[dir]/[name]-[hash].[ext]" },
++	minify: { identifiers: true, whitespace: true, syntax: true, keepNames: true },
++	// The legacy-Pi plugin is left out: it panics Bun 1.5.0's AOT compiler ("bound without BindOptions::runtime").
++	plugins: [createJsonParsePlugin()],
++	compile: {
++		execArgv: ["--smol", `--user-agent=${USER_AGENT}`],
++		outfile: path.resolve(outfile),
++		autoloadBunfig: false,
++		autoloadDotenv: false,
++		autoloadTsconfig: false,
++		autoloadPackageJson: false,
++		aot: true,
++		// Eval and the browser tools read their own functions' source at run time.
++		functionSource: true,
++		trim: { locales: ["en"] },
++		// The JS eval kernel loads its touch hook and user modules from disk.
++		aotAllowCodeFromDisk: true,
++	},
++	throw: false,
++});
++for (const log of output.logs.slice(0, 60)) console.log(String(log).slice(0, 600));
++console.log(`success=${output.success} logs=${output.logs.length} seconds=${((performance.now() - started) / 1000).toFixed(1)}`);
++if (!output.success) process.exit(1);
+diff --git a/packages/coding-agent/src/cli/restart-supervisor.ts b/packages/coding-agent/src/cli/restart-supervisor.ts
+index 784ea45..e1f3d28 100644
+--- a/packages/coding-agent/src/cli/restart-supervisor.ts
++++ b/packages/coding-agent/src/cli/restart-supervisor.ts
+@@ -14,6 +14,21 @@ let launcherArgv0: string | undefined;
+  */
+ const IPC_CHANNEL_ENV = ["NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE"] as const;
+ 
++/**
++ * JavaScriptCore tuning for the interactive process: collect early and grow the
++ * heap slowly, trading CPU for memory. JSC reads these before any JavaScript
++ * runs, so only the parent can set them. The child drops them again once
++ * attached: programs it starts must not inherit them.
++ */
++const LOW_MEMORY_ENV: Readonly<Record<string, string>> = {
++	BUN_JSC_forceRAMSize: String(256 * 1024 * 1024),
++	BUN_JSC_numberOfGCMarkers: "1",
++	BUN_JSC_smallHeapGrowthFactor: "1.1",
++	BUN_JSC_mediumHeapGrowthFactor: "1.1",
++	BUN_JSC_largeHeapGrowthFactor: "1.1",
++	BUN_JSC_miniVMHeapGrowthFactor: "1.1",
++};
++
+ interface Launch {
+ 	cmd: string[];
+ 	cwd?: string;
+@@ -39,7 +54,7 @@ export function attachRestartSupervisor(): boolean {
+ 		void postmortem.quit(1);
+ 	});
+ 	process.channel?.unref();
+-	unsetEnv(IPC_CHANNEL_ENV);
++	unsetEnv([...IPC_CHANNEL_ENV, ...Object.keys(LOW_MEMORY_ENV)]);
+ 	return true;
+ }
+ 
+@@ -71,7 +86,7 @@ export async function superviseRestarts(cmd: string[], resumeToken: string | und
+ 		const closed = Promise.withResolvers<void>();
+ 		const child = Bun.spawn([...launch.cmd, SUPERVISED_ARG, launcher], {
+ 			cwd: launch.cwd,
+-			env: launch.env,
++			env: { ...launch.env, ...LOW_MEMORY_ENV },
+ 			stdin: "inherit",
+ 			stdout: "inherit",
+ 			stderr: "inherit",
