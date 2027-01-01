@@ -13,7 +13,8 @@ GitHub Actions builds and publishes it. Users run `omp-lite update`, which downl
 - `.github/workflows/build.yml`: every hour, builds the latest omp and publishes it as release `v<omp version>` with a `manifest.json`, which `omp-lite update` reads.
   - Versions already released are skipped. To rebuild one, delete its release and tag, then run the workflow with that version. Installed copies see no new version then: they need `omp-lite update --force`.
   - On other branches it only builds and tests: `gh workflow run build.yml --ref <branch>`.
-  - When a release fails, it opens an issue assigned to the owner. It closes the issue after the next success.
+  - When a release fails, it opens an issue assigned to the owner, or updates the one already open. It closes the issue after the next success.
+  - After a failure, scheduled runs wait 6 hours before trying the same commit again. Pushing a fix ends the wait.
   - Only the `publish` job may write to the repo's contents, because the build runs third-party code.
 
 ## Rules
