@@ -16,37 +16,36 @@ It compiles omp ahead of time with [Bun](https://bun.sh) and uses a more aggress
 
 Measured with omp 19.9.1 on one 4 GB Windows 11 virtual machine, two runs each, against a fake model. Memory is the private working set of all omp processes. The session took about 14 seconds with both.
 
-## Requirements
-
-- Windows on ARM64. Other processors are not supported.
-- The official omp, installed with its [Windows install script](https://github.com/can1357/oh-my-pi#readme).
-- [Git](https://git-scm.com/download/win).
-- At least 2,300 MB of free memory while building. The script checks this and stops if there is less.
-
-Bun is downloaded for you.
-
 ## Install
+
+You need Windows on ARM64 and the official omp, installed with its [Windows install script](https://github.com/can1357/oh-my-pi#readme).
+
+Close omp-lite if it is running, then download the [latest release](https://github.com/ayremon/omp-lite/releases/latest) next to `omp.exe`:
+
+```powershell
+curl.exe -fL -o "$env:LOCALAPPDATA\omp\omp-lite.exe" https://github.com/ayremon/omp-lite/releases/latest/download/omp-lite-windows-arm64.exe
+```
+
+Then run `omp-lite`. Your official omp stays available as `omp`. Both share the same settings, credentials, and sessions.
+
+**To update**, run the same command again. GitHub Actions checks for a new omp once a day, and publishes omp-lite only if it builds and passes every test. Ignore the `omp update` notice inside omp-lite: that command, and `omp-lite update`, update only the official omp.
+
+The executable is not signed, so Windows may warn you if you download it with a browser. Each release includes its SHA-256 checksum.
+
+## Build it yourself
+
+You also need [Git](https://git-scm.com/download/win) and at least 2,300 MB of free memory. Bun is downloaded for you.
 
 ```powershell
 git clone https://github.com/ayremon/omp-lite.git
 .\omp-lite\update.cmd
 ```
 
-This updates omp, downloads its source, applies the patch, then builds and tests omp-lite. It installs `omp-lite.exe` next to `omp.exe` only if every test passes. Then run:
+This updates omp, then builds, tests, and installs omp-lite. The previous build is kept as `omp-lite.exe.old`. Double-click `update.cmd` to update later: it rebuilds only when omp or Bun has changed.
 
-```powershell
-omp-lite
-```
+## Uninstall
 
-Your official omp stays available as `omp`. Both share the same settings, credentials, and sessions.
-
-## Update
-
-Double-click `update.cmd`. It updates omp and Bun, and rebuilds omp-lite only when one of them has changed. The previous build is kept as `omp-lite.exe.old`.
-
-Do not run `omp-lite update`: it has not been tested and might replace omp-lite with the official build.
-
-To uninstall, delete `omp-lite.exe` and `omp-lite.exe.old` from `%LOCALAPPDATA%\omp`.
+Delete `omp-lite.exe` and `omp-lite.exe.old` from `%LOCALAPPDATA%\omp`.
 
 ## Limitations
 
@@ -55,7 +54,7 @@ To uninstall, delete `omp-lite.exe` and `omp-lite.exe.old` from `%LOCALAPPDATA%\
 - Heavy computation inside the `eval` tool is about 40 times slower.
 - `omp-lite -p` and RPC mode do not get the garbage collector settings, so they save less memory.
 - Local models and speech have only been checked to start.
-- A new omp version can break the patch. The update then stops and leaves your installed omp-lite as it was.
+- A new omp version can break the patch. No new omp-lite is then published until the patch is repaired.
 
 ## How it works
 

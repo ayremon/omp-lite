@@ -10,10 +10,12 @@ A low-memory build of [omp](https://github.com/can1357/oh-my-pi) for Windows ARM
 - `omp-lite-v<version>.patch`: all changes to omp's source. The version is the one it was made for; it is also tried on later ones.
 - `check.ts`: runs a built executable against a fake model and checks the real tools, `eval`, secret hiding, and subagents. The smoke test misses failures in these.
 - `bun.exe`: downloaded by the script, ignored by git (over GitHub's 100 MB limit).
+- `.github/workflows/build.yml`: once a day, builds the latest omp on GitHub with the same script, and publishes it as release `v<omp version>`. Versions already released are skipped; to rebuild one, delete its release and tag, then run the workflow with that version. Only the `publish` job may write to the repo, because the build runs third-party code.
 
 ## Rules
 
-- **Builds can crash the machine.** One build needs about 2 GB of free commit, and Windows without a page file has none to spare: a build next to a test session once took down the desktop. Never run two builds at once, never build while a test session is open, and never lower `$MinFreeMemoryMB` to get past the check.
+- Prefer building on GitHub: `gh workflow run build.yml`. It publishes the result if all tests pass.
+- **Local builds can crash the machine.** One build needs about 2 GB of free commit, and Windows without a page file has none to spare: a build next to a test session once took down the desktop. Never run two builds at once, never build while a test session is open, and never lower `$MinFreeMemoryMB` to get past the check.
 - **Never test on the installed copy.** Point `LOCALAPPDATA` at a scratch folder holding `omp\omp.exe` and `omp\omp-lite.exe`, then run the script with `-NoUpdate -Force`. The user's own sessions may be running from the real folder.
 - Stop every process you start, by path. An interactive omp-lite is three processes, and its daemon outlives it.
 - omp-lite stops with `--preload can't be used` when started from a shell inside omp. Clear `BUN_OPTIONS` first, in PowerShell: `$env:BUN_OPTIONS = $null`.

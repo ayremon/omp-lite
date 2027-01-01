@@ -1,7 +1,9 @@
-# Builds and tests omp-lite on GitHub, so that users' machines do not have to.
-name: Build
+# Once a day, builds and tests omp-lite for the latest omp and publishes it, unless it is already published.
+name: Build and release
 
 on:
+  schedule:
+    - cron: "17 5 * * *"
   workflow_dispatch:
     inputs:
       version:
@@ -11,8 +13,37 @@ on:
 permissions:
   contents: read
 
+concurrency: release
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$VERSION" ]; then
+            tag=$(gh api repos/can1357/oh-my-pi/releases/latest --jq .tag_name)
+            VERSION=${tag#v}
+          fi
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unrecognized omp version: $VERSION"; exit 1; }
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qxF "v$VERSION" <<< "$published"; then needed=false; else needed=true; fi
+          echo "omp $VERSION, build needed: $needed" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+
+  # Runs third-party code, so it gets no permission to publish.
   windows-arm64:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
     runs-on: windows-11-arm
     timeout-minutes: 30
     defaults:
@@ -29,12 +60,11 @@ jobs:
       - name: Download the official omp
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           $dir = "$env:LOCALAPPDATA\omp"
           New-Item -ItemType Directory -Force $dir | Out-Null
-          $tag = if ($env:VERSION) { @("v$env:VERSION") } else { @() }
-          gh release download @tag --repo can1357/oh-my-pi --pattern omp-windows-arm64.exe --pattern SHA256SUMS.txt --dir $env:TEMP
+          gh release download "v$env:VERSION" --repo can1357/oh-my-pi --pattern omp-windows-arm64.exe --pattern SHA256SUMS.txt --dir $env:TEMP
           if ($LASTEXITCODE -ne 0) { throw 'Could not download omp.' }
           $line = Select-String -Path "$env:TEMP\SHA256SUMS.txt" -Pattern '^([0-9a-f]{64})\s+\*?omp-windows-arm64\.exe$'
           if (-not $line -or $line.Matches[0].Groups[1].Value -ne (Get-FileHash "$env:TEMP\omp-windows-arm64.exe").Hash) { throw 'omp failed checksum verification.' }
@@ -45,14 +75,43 @@ jobs:
 
       - name: Collect the executable
         run: |
-          $exe = "$env:LOCALAPPDATA\omp\omp-lite.exe"
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item $exe dist\omp-lite-windows-arm64.exe
-          "$(& $exe --version), $((Get-Item $exe).Length) bytes, SHA-256 $((Get-FileHash $exe).Hash.ToLower())"
+          Copy-Item "$env:LOCALAPPDATA\omp\omp-lite.exe" dist\omp-lite-windows-arm64.exe
 
       - uses: actions/upload-artifact@v7
         with:
           name: omp-lite-windows-arm64
           path: dist/omp-lite-windows-arm64.exe
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
+
+  publish:
+    needs: [check, windows-arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: omp-lite-windows-arm64
+          path: dist
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          cp LICENSE dist/
+          cd dist
+          sha256sum omp-lite-windows-arm64.exe > SHA256SUMS.txt
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows on ARM64. Built and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+
+          See the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install) to install it and for its limitations.
+          EOF
+          gh release create "v$VERSION" omp-lite-windows-arm64.exe SHA256SUMS.txt LICENSE \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "omp-lite $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
