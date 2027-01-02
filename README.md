@@ -21,13 +21,13 @@ Memory is the total of all omp processes after the work, averaged over two runs 
 Windows, in PowerShell:
 
 ```powershell
-irm https://ayremon.github.io/omp-lite/install.ps1 | iex
+irm https://omp-lite.github.io/install.ps1 | iex
 ```
 
 macOS and Linux:
 
 ```sh
-curl -fsSL https://ayremon.github.io/omp-lite/install.sh | sh
+curl -fsSL https://omp-lite.github.io/install.sh | sh
 ```
 
 Then run `ol`. You do not need the official omp.
@@ -55,7 +55,7 @@ omp's own help and messages still say `omp`. Type `ol` instead: `omp plugin list
 You need [Git](https://git-scm.com), [Bun](https://bun.sh) 1.5 or later, and about 2 GB of free memory.
 
 ```sh
-git clone https://github.com/ayremon/omp-lite.git
+git clone https://github.com/omp-lite/omp-lite.git
 cd omp-lite
 bun build.ts
 ```

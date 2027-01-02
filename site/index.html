@@ -50,7 +50,7 @@ footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line);
 		<button type="button" data-os="windows" aria-pressed="true">Windows</button>
 		<button type="button" data-os="unix" aria-pressed="false">macOS and Linux</button>
 	</div>
-	<div class="command"><code id="command">irm https://ayremon.github.io/omp-lite/install.ps1 | iex</code><button type="button" id="copy">Copy</button></div>
+	<div class="command"><code id="command">irm https://omp-lite.github.io/install.ps1 | iex</code><button type="button" id="copy">Copy</button></div>
 	<p><span id="where">Paste it into PowerShell.</span> Then start it with <code>ol</code>, and update it with <code>ol update</code>.</p>
 
 	<h2>Memory after the same work</h2>
@@ -58,21 +58,21 @@ footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line);
 	<div class="row"><strong>Linux x64</strong><div class="bar"><i style="--mb:463"></i>omp 463 MB</div><div class="bar ol"><i style="--mb:266"></i>ol 266 MB <b>-43%</b></div></div>
 	<div class="row"><strong>Linux ARM64</strong><div class="bar"><i style="--mb:462"></i>omp 462 MB</div><div class="bar ol"><i style="--mb:271"></i>ol 271 MB <b>-41%</b></div></div>
 	<div class="row"><strong>macOS Intel</strong><div class="bar"><i style="--mb:204"></i>omp 204 MB</div><div class="bar ol"><i style="--mb:162"></i>ol 162 MB <b>-21%</b></div></div>
-	<p class="muted">A simulated session of 40 tool calls, average of two runs. It also used 33% to 53% less CPU time. Each system counts memory differently, so compare omp with ol, not one system with another. <a href="https://github.com/ayremon/omp-lite#readme">How it was measured</a></p>
+	<p class="muted">A simulated session of 40 tool calls, average of two runs. It also used 33% to 53% less CPU time. Each system counts memory differently, so compare omp with ol, not one system with another. <a href="https://github.com/omp-lite/omp-lite#readme">How it was measured</a></p>
 
 	<h2>Good to know</h2>
 	<ul>
 		<li><strong>Works next to omp.</strong> They share settings, logins, and sessions, and each updates only itself.</li>
 		<li><strong>Follows omp.</strong> A new version is built automatically, and released only if it passes its tests on all six systems.</li>
-		<li><strong>Still experimental.</strong> Old Pi extensions do not work, and heavy computation in the <code>eval</code> tool is much slower. <a href="https://github.com/ayremon/omp-lite#limitations">All limitations</a></li>
+		<li><strong>Still experimental.</strong> Old Pi extensions do not work, and heavy computation in the <code>eval</code> tool is much slower. <a href="https://github.com/omp-lite/omp-lite#limitations">All limitations</a></li>
 	</ul>
 
-	<footer class="muted"><a href="https://github.com/ayremon/omp-lite">Source code</a> · <a href="https://github.com/ayremon/omp-lite/releases/latest">Downloads</a> · <a href="https://github.com/ayremon/omp-lite/issues">Report a problem</a> · MIT license</footer>
+	<footer class="muted"><a href="https://github.com/omp-lite/omp-lite">Source code</a> · <a href="https://github.com/omp-lite/omp-lite/releases/latest">Downloads</a> · <a href="https://github.com/omp-lite/omp-lite/issues">Report a problem</a> · MIT license</footer>
 </main>
 <script>
 const systems = {
-	windows: ["irm https://ayremon.github.io/omp-lite/install.ps1 | iex", "Paste it into PowerShell."],
-	unix: ["curl -fsSL https://ayremon.github.io/omp-lite/install.sh | sh", "Paste it into a terminal."],
+	windows: ["irm https://omp-lite.github.io/install.ps1 | iex", "Paste it into PowerShell."],
+	unix: ["curl -fsSL https://omp-lite.github.io/install.sh | sh", "Paste it into a terminal."],
 };
 const command = document.getElementById("command");
 const copy = document.getElementById("copy");

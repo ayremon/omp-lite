@@ -1,6 +1,6 @@
 #!/bin/sh
 # Installs the latest ol for the current user, or replaces the installed one.
-# curl -fsSL https://ayremon.github.io/omp-lite/install.sh | sh
+# curl -fsSL https://omp-lite.github.io/install.sh | sh
 set -eu
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
@@ -20,7 +20,7 @@ fail() {
 
 # A function called on the last line, so that a partly downloaded script does nothing.
 main() {
-	releases=${OL_RELEASES_URL:-https://github.com/ayremon/omp-lite/releases}
+	releases=${OL_RELEASES_URL:-https://github.com/omp-lite/omp-lite/releases}
 	dir=$HOME/.local/bin
 	new=$dir/.ol.new
 

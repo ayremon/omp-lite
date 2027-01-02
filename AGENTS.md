@@ -14,7 +14,7 @@ GitHub Actions builds and publishes it. Users run `ol update`, which downloads t
 - `install.ps1`, `install.sh`: the installers.
   - `install.ps1` must stay ASCII, and must download with `curl.exe`: `Invoke-WebRequest` measured 1.6 MB/s with its progress bar, against 35 MB/s.
 - `check-install.ts`: runs the installer against a fake release, on GitHub only, because on Windows it changes the user's `PATH`.
-- `site/`, `.github/workflows/pages.yml`: the page at https://ayremon.github.io/omp-lite/, published from `main` together with the installers.
+- `site/`: the page at https://omp-lite.github.io. The repo `omp-lite/omp-lite.github.io` publishes it together with the installers, from `main`. It is not told about changes: after changing any of them, run `gh workflow run pages.yml --repo omp-lite/omp-lite.github.io`.
 - `.github/workflows/build.yml`: every hour, builds the latest omp and publishes it as release `v<omp version>` with a `manifest.json`, which `ol update` reads.
   - It builds each of the six systems on its own kind of machine, because ol cannot be compiled for another system. A release needs all six.
   - It uses the latest Bun, the same for all six, and names it in the release notes. The tests do not measure a session's memory: if it grows, compare the Bun versions of the releases first.
@@ -22,7 +22,7 @@ GitHub Actions builds and publishes it. Users run `ol update`, which downloads t
   - GitHub sometimes has no free Mac and cancels that job after 15 minutes, with no log. That opens no issue: the next hourly run tries again.
   - Versions already released are skipped. To rebuild one, delete its release and tag, then run the workflow with that version. Installed copies see no new version then: they need `ol update --force`.
   - On other branches it only builds and tests: `gh workflow run build.yml --ref <branch>`.
-  - When a release fails, it opens an issue assigned to the owner, or updates the one already open. It closes the issue after the next success.
+  - When a release fails, it opens an issue assigned to ayremon, or updates the one already open. It closes the issue after the next success.
   - After a failure, scheduled runs wait 6 hours before trying the same commit again. Pushing a fix ends the wait.
   - Only the `publish` job may write to the repo's contents, because the build runs third-party code.
 

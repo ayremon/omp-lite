@@ -1,10 +1,10 @@
 # Installs the latest ol for the current user, or replaces the installed one.
-# irm https://ayremon.github.io/omp-lite/install.ps1 | iex
+# irm https://omp-lite.github.io/install.ps1 | iex
 #
 # Only ASCII here: Windows PowerShell misreads other characters in a downloaded script.
 & {
 	$ErrorActionPreference = 'Stop'
-	$releases = if ($env:OL_RELEASES_URL) { $env:OL_RELEASES_URL } else { 'https://github.com/ayremon/omp-lite/releases' }
+	$releases = if ($env:OL_RELEASES_URL) { $env:OL_RELEASES_URL } else { 'https://github.com/omp-lite/omp-lite/releases' }
 	$dir = "$env:LOCALAPPDATA\ol"
 	$exe = "$dir\ol.exe"
 	$new = "$dir\ol.new.exe"

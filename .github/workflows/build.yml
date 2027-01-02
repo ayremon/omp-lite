@@ -157,17 +157,17 @@ jobs:
 
           Windows, in PowerShell:
           \`\`\`powershell
-          irm https://ayremon.github.io/omp-lite/install.ps1 | iex
+          irm https://omp-lite.github.io/install.ps1 | iex
           \`\`\`
           macOS and Linux:
           \`\`\`sh
-          curl -fsSL https://ayremon.github.io/omp-lite/install.sh | sh
+          curl -fsSL https://omp-lite.github.io/install.sh | sh
           \`\`\`
           EOF
           gh release create "v$VERSION" ol-* SHA256SUMS.txt manifest.json LICENSE \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "omp-lite $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
-  # Keeps one issue open while releases are failing. GitHub emails it to the owner, who is assigned to it.
+  # Keeps one issue open while releases are failing. GitHub emails it to ayremon, who is assigned to it: an organization cannot be.
   report:
     needs: [check, build, publish]
     # A job that runs out of time counts as cancelled, not failed.
@@ -212,5 +212,5 @@ jobs:
             # Editing sends no email, so a problem that stays is reported only once.
             gh issue edit "$open" --body-file "$RUNNER_TEMP/issue.md"
           else
-            gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --assignee "$GITHUB_REPOSITORY_OWNER"
+            gh issue create --title "$title" --body-file "$RUNNER_TEMP/issue.md" --assignee ayremon
           fi
