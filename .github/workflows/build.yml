@@ -57,9 +57,11 @@ jobs:
             if grep -qxF "v$VERSION" <<< "$published"; then needed=false; reason="already published"; fi
           fi
           if [ "$needed" = true ] && [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            # omp publishes its native addon separately, so it can appear later than the release.
-            addon=https://registry.npmjs.org/@oh-my-pi/pi-natives-win32-arm64/-/pi-natives-win32-arm64-$VERSION.tgz
-            curl -fsSI -o /dev/null "$addon" || { needed=false; reason="waiting for the native addon"; }
+            # omp publishes its native addons separately, so they can appear later than the release.
+            for target in {win32,linux,darwin}-{arm64,x64}; do
+              addon=https://registry.npmjs.org/@oh-my-pi/pi-natives-$target/-/pi-natives-$target-$VERSION.tgz
+              curl -fsSI -o /dev/null "$addon" || { needed=false; reason="waiting for the native addon for $target"; }
+            done
             # A broken patch fails every time: retry four times a day, not every hour.
             failures=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --commit "$GITHUB_SHA" --status failure \
               --created ">=$(date -u -d '6 hours ago' +%FT%TZ)" --json databaseId --jq length)
@@ -70,32 +72,44 @@ jobs:
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
 
   # Runs third-party code, so it gets no permission to publish.
-  windows-arm64:
+  build:
     needs: check
     if: needs.check.outputs.needed == 'true'
-    runs-on: windows-11-arm
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The baseline builds of Bun also run on x64 processors without AVX2. omp uses the same ones.
+        include:
+          - { target: windows-arm64, os: windows-11-arm, bun: windows-aarch64 }
+          - { target: windows-x64, os: windows-2025, bun: windows-x64-baseline }
+          - { target: linux-arm64, os: ubuntu-24.04-arm, bun: linux-aarch64 }
+          - { target: linux-x64, os: ubuntu-24.04, bun: linux-x64-baseline }
+          - { target: darwin-arm64, os: macos-15, bun: darwin-aarch64 }
+          - { target: darwin-x64, os: macos-15-intel, bun: darwin-x64 }
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-download-url: https://github.com/oven-sh/bun/releases/latest/download/bun-${{ matrix.bun }}.zip
 
-      - run: bun build.ts "$env:VERSION"
-        shell: powershell
+      - run: bun build.ts "$VERSION"
+        shell: bash
         env:
           VERSION: ${{ needs.check.outputs.version }}
 
       - uses: actions/upload-artifact@v7
         with:
-          name: omp-lite-windows-arm64
+          name: omp-lite-${{ matrix.target }}
           path: dist/
           if-no-files-found: error
           retention-days: 1
 
   publish:
-    needs: [check, windows-arm64]
+    needs: [check, build]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -125,7 +139,7 @@ jobs:
           cat manifest.json
           cp ../LICENSE .
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows on ARM64. Built and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+          Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows, macOS, and Linux. Built and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
 
           To install it, see the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install). If you already have it, run \`omp-lite update\`.
           EOF
@@ -134,7 +148,7 @@ jobs:
 
   # Keeps one issue open while releases are failing. GitHub emails it to the owner, who is assigned to it.
   report:
-    needs: [check, windows-arm64, publish]
+    needs: [check, build, publish]
     # A job that runs out of time counts as cancelled, not failed.
     if: "!cancelled() && github.ref == 'refs/heads/main' && (failure() || contains(needs.*.result, 'cancelled') || needs.publish.result == 'success')"
     runs-on: ubuntu-latest

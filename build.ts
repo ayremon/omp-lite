@@ -47,6 +47,12 @@ await $`bun install --frozen-lockfile`.cwd(src).quiet();
 await $`bun run gen:stats`.cwd(src).quiet();
 await $`bun scripts/build-lowmem.ts ${built}`.cwd(path.join(src, "packages", "coding-agent"));
 
+if (platform === "darwin") {
+	// Ad hoc, as there is no Apple certificate, with the entitlements of omp's own release.
+	await $`codesign --force --sign - --entitlements ${path.join(src, "scripts", "macos-entitlements.plist")} ${built}`;
+	await $`codesign --verify --strict ${built}`;
+}
+
 console.log("== Testing");
 const home = path.join(work, "home");
 fs.mkdirSync(home);
@@ -61,7 +67,7 @@ if (platform === "win32") {
 }
 await $`bun ${path.join(root, "check.ts")} ${built} ${path.join(work, "check")}`;
 await $`bun ${path.join(root, "check-update.ts")} ${built} ${path.join(work, "check-update")}`;
-if (platform === "win32") await $`bun ${path.join(root, "check-restart.ts")} ${built} ${path.join(work, "check-restart")}`;
+await $`bun ${path.join(root, "check-restart.ts")} ${built} ${path.join(work, "check-restart")}`;
 
 fs.mkdirSync(path.join(root, "dist"), { recursive: true });
 fs.copyFileSync(built, path.join(root, "dist", asset));

@@ -137,7 +137,7 @@ index 0000000..74f0657
 +	};
 +}
 diff --git a/packages/coding-agent/src/cli/restart-supervisor.ts b/packages/coding-agent/src/cli/restart-supervisor.ts
-index 784ea45..0d113ea 100644
+index 784ea45..9938d3a 100644
 --- a/packages/coding-agent/src/cli/restart-supervisor.ts
 +++ b/packages/coding-agent/src/cli/restart-supervisor.ts
 @@ -14,6 +14,21 @@ let launcherArgv0: string | undefined;
@@ -147,10 +147,10 @@ index 784ea45..0d113ea 100644
 +/**
 + * JavaScriptCore tuning for the interactive process: collect early and grow the
 + * heap slowly, trading CPU for memory. JSC reads these before any JavaScript
-+ * runs, so only the parent can set them. The child drops them again once
-+ * attached: programs it starts must not inherit them.
++ * runs, so they must be set before the process starts. The session drops them
++ * again: programs it starts must not inherit them.
 + */
-+const LOW_MEMORY_ENV: Readonly<Record<string, string>> = {
++export const LOW_MEMORY_ENV: Readonly<Record<string, string>> = {
 +	BUN_JSC_forceRAMSize: String(256 * 1024 * 1024),
 +	BUN_JSC_numberOfGCMarkers: "1",
 +	BUN_JSC_smallHeapGrowthFactor: "1.1",
@@ -221,19 +221,25 @@ index 4c7a963..f215fcf 100644
  	// shim's name: follow it to the install, or run an unresolved shim as is.
 diff --git a/packages/coding-agent/src/lite-entry.ts b/packages/coding-agent/src/lite-entry.ts
 new file mode 100644
-index 0000000..b95ef97
+index 0000000..f9e5bf9
 --- /dev/null
 +++ b/packages/coding-agent/src/lite-entry.ts
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,44 @@
 +/**
-+ * Entry point of omp-lite. On Windows a parent process waits for the session and respawns it for
-+ * `/restart`. Starting it from here, before `./cli` loads the program, keeps its memory small.
++ * Entry point of omp-lite. It makes sure that the session starts with the garbage collector settings
++ * in {@link LOW_MEMORY_ENV}, before `./cli` loads the program.
 + *
-+ * Only launches that clearly open the terminal UI take this path. `./cli` starts the same parent
-+ * for the others that need one.
++ * Linux and macOS: this process replaces itself with a copy that has them, so there is no second
++ * process. `/restart` replaces it again and comes back through here.
++ *
++ * Windows cannot replace a process: a parent starts the session, waits for it, and respawns it for
++ * `/restart`. Starting it from here keeps its memory small. Only launches that clearly open the
++ * terminal UI take this path; `./cli` starts the same parent for the others that need one.
 + */
++import { isatty } from "node:tty";
 +import { stripWindowsExtendedLengthPathPrefix } from "@oh-my-pi/pi-utils/path";
-+import { isSupervisedChild, superviseRestarts } from "./cli/restart-supervisor";
++import { unsetEnv } from "@oh-my-pi/pi-utils/unset-env";
++import { isSupervisedChild, LOW_MEMORY_ENV, superviseRestarts } from "./cli/restart-supervisor";
 +import { captureProgramResumeToken } from "./utils/program-resume-token";
 +
 +const args = process.argv.slice(2);
@@ -251,6 +257,15 @@ index 0000000..b95ef97
 +		process.exitCode = status;
 +	});
 +} else {
++	if (process.platform !== "win32" && Bun.isMainThread) {
++		const names = Object.keys(LOW_MEMORY_ENV);
++		if (names.every(name => process.env[name] === LOW_MEMORY_ENV[name])) {
++			// Already in effect. Programs that omp starts must not inherit them.
++			unsetEnv(names);
++		} else if (isatty(0) && !args[0]?.startsWith("__omp_")) {
++			process.execve!(process.execPath, [process.argv0, ...args], { ...process.env, ...LOW_MEMORY_ENV });
++		}
++	}
 +	// Synchronous: worker threads must attach their inbox before this module finishes.
 +	require("./cli");
 +}
