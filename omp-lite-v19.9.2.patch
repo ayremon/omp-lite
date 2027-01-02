@@ -1,6 +1,6 @@
 diff --git a/packages/coding-agent/scripts/build-lowmem.ts b/packages/coding-agent/scripts/build-lowmem.ts
 new file mode 100644
-index 0000000..e961a82
+index 0000000..0b4b57f
 --- /dev/null
 +++ b/packages/coding-agent/scripts/build-lowmem.ts
 @@ -0,0 +1,66 @@
@@ -21,7 +21,7 @@ index 0000000..e961a82
 +const started = performance.now();
 +
 +const output = await Bun.build({
-+	entrypoints: [path.join(packageDir, "src", "cli.ts")],
++	entrypoints: [path.join(packageDir, "src", "lite-entry.ts")],
 +	root: path.join(packageDir, "..", ".."),
 +	external: [...COMPILED_EXTERNAL_DEPENDENCIES],
 +	files: {
@@ -137,7 +137,7 @@ index 0000000..74f0657
 +	};
 +}
 diff --git a/packages/coding-agent/src/cli/restart-supervisor.ts b/packages/coding-agent/src/cli/restart-supervisor.ts
-index 784ea45..e1f3d28 100644
+index 784ea45..0d113ea 100644
 --- a/packages/coding-agent/src/cli/restart-supervisor.ts
 +++ b/packages/coding-agent/src/cli/restart-supervisor.ts
 @@ -14,6 +14,21 @@ let launcherArgv0: string | undefined;
@@ -162,7 +162,20 @@ index 784ea45..e1f3d28 100644
  interface Launch {
  	cmd: string[];
  	cwd?: string;
-@@ -39,7 +54,7 @@ export function attachRestartSupervisor(): boolean {
+@@ -24,6 +39,12 @@ interface Restart extends Launch {
+ 	type: "restart";
+ }
+ 
++/** Whether this process is a supervised session; unlike {@link attachRestartSupervisor}, changes nothing. */
++export function isSupervisedChild(): boolean {
++	const index = process.argv.length - 2;
++	return process.connected === true && index >= 2 && process.argv[index] === SUPERVISED_ARG;
++}
++
+ /**
+  * Attach the CLI to its supervisor, remove the private argv suffix before
+  * parsing, and drop the IPC channel variables so no child inherits them.
+@@ -39,7 +60,7 @@ export function attachRestartSupervisor(): boolean {
  		void postmortem.quit(1);
  	});
  	process.channel?.unref();
@@ -171,7 +184,7 @@ index 784ea45..e1f3d28 100644
  	return true;
  }
  
-@@ -71,7 +86,7 @@ export async function superviseRestarts(cmd: string[], resumeToken: string | und
+@@ -71,7 +92,7 @@ export async function superviseRestarts(cmd: string[], resumeToken: string | und
  		const closed = Promise.withResolvers<void>();
  		const child = Bun.spawn([...launch.cmd, SUPERVISED_ARG, launcher], {
  			cwd: launch.cwd,
@@ -206,6 +219,41 @@ index 4c7a963..f215fcf 100644
  	if (!ompPath) return { ok: false };
  	// A mise shim is a symlink to mise itself, which only acts as omp when run by the
  	// shim's name: follow it to the install, or run an unresolved shim as is.
+diff --git a/packages/coding-agent/src/lite-entry.ts b/packages/coding-agent/src/lite-entry.ts
+new file mode 100644
+index 0000000..b95ef97
+--- /dev/null
++++ b/packages/coding-agent/src/lite-entry.ts
+@@ -0,0 +1,29 @@
++/**
++ * Entry point of omp-lite. On Windows a parent process waits for the session and respawns it for
++ * `/restart`. Starting it from here, before `./cli` loads the program, keeps its memory small.
++ *
++ * Only launches that clearly open the terminal UI take this path. `./cli` starts the same parent
++ * for the others that need one.
++ */
++import { stripWindowsExtendedLengthPathPrefix } from "@oh-my-pi/pi-utils/path";
++import { isSupervisedChild, superviseRestarts } from "./cli/restart-supervisor";
++import { captureProgramResumeToken } from "./utils/program-resume-token";
++
++const args = process.argv.slice(2);
++if (
++	process.platform === "win32" &&
++	Bun.isMainThread &&
++	process.stdin.isTTY === true &&
++	args.every(arg => /^(-c|--continue|-r|--resume)$/.test(arg)) &&
++	!isSupervisedChild()
++) {
++	// Without listeners, Ctrl+C outside raw mode ends this process at once and takes the session with it.
++	for (const signal of ["SIGINT", "SIGBREAK", "SIGHUP"] as const) process.on(signal, () => {});
++	const cmd = [stripWindowsExtendedLengthPathPrefix(process.execPath), ...args];
++	void superviseRestarts(cmd, captureProgramResumeToken()).then(status => {
++		process.exitCode = status;
++	});
++} else {
++	// Synchronous: worker threads must attach their inbox before this module finishes.
++	require("./cli");
++}
 diff --git a/packages/coding-agent/src/modes/interactive/update-notice.tsx b/packages/coding-agent/src/modes/interactive/update-notice.tsx
 index b606fa4..89813d7 100644
 --- a/packages/coding-agent/src/modes/interactive/update-notice.tsx

@@ -10,6 +10,7 @@ GitHub Actions builds and publishes it. Users run `omp-lite update`, which downl
 - `build.ts`: downloads omp, applies the patch, compiles, tests, and writes the executable to `dist/`. `bun build.ts [omp version]`, default the latest.
 - `check.ts`: runs a built executable against a fake model and checks the real tools, `eval`, secret hiding, and subagents. The smoke test misses failures in these.
 - `check-update.ts`: runs `omp-lite update` against fake releases. It must replace only itself, never the official omp.
+- `check-restart.ts`: opens a real session on Windows and checks the parent process, its memory, and `/restart`.
 - `.github/workflows/build.yml`: every hour, builds the latest omp and publishes it as release `v<omp version>` with a `manifest.json`, which `omp-lite update` reads.
   - Versions already released are skipped. To rebuild one, delete its release and tag, then run the workflow with that version. Installed copies see no new version then: they need `omp-lite update --force`.
   - On other branches it only builds and tests: `gh workflow run build.yml --ref <branch>`.
@@ -37,6 +38,7 @@ GitHub Actions builds and publishes it. Users run `omp-lite update`, which downl
 Keep the patch small: every omp file it touches is another way for an omp release to break it. It changes:
 
 - `restart-supervisor.ts`: sets the garbage collector variables. JavaScriptCore reads them before any JavaScript runs, so the supervisor sets them for its child. `omp-lite -p`, RPC mode, and other systems have no supervisor, so they do not get them.
+- `lite-entry.ts`, new: the entry point. It starts that supervisor before the program is loaded, so the parent process stays small. It handles only plain launches, `-c`, and `-r`; `cli.ts` still starts a supervisor for the rest.
 - `build-service.ts` and the new `lite-releases.ts`: look for updates in this repo's releases. `OMP_LITE_RELEASES_URL` replaces the address.
 - `update-cli.ts`: updates the running executable. omp updates the `omp` it finds on PATH, which would overwrite the official one.
 - `update-notice.tsx`: says `omp-lite update`.
@@ -61,4 +63,6 @@ Measured on omp 19.9.1, private memory of all processes, same 40-tool-call sessi
 | After work (MB) | 353 | 168 |
 | CPU (s) | 6.59 | 4.41 |
 
-Already tried, no useful gain: `--smol` alone, blocking code from strings, leaving out function source, mimalloc purge and commit settings, non-concurrent GC, `BUN_GARBAGE_COLLECTOR_LEVEL`. Not tried: `--aot-order`, whose recording step only works on Linux.
+The supervisor on Windows, omp-lite 19.9.2: 18.7 MB private and 95 MB committed when `cli.ts` starts it, 4.7 MB and 52 MB when `lite-entry.ts` does. It cannot be removed: omp needs it for `/restart`, because Windows cannot replace a running process. A native launcher in C would use about 1 MB, but needs a second file.
+
+Already tried, no useful gain: the garbage collector settings on the background daemon (0.2 MB), `--smol` alone, blocking code from strings, leaving out function source, mimalloc purge and commit settings, non-concurrent GC, `BUN_GARBAGE_COLLECTOR_LEVEL`. Setting the variables from JavaScript has no effect. Never pass them on to programs that omp starts: Bun exits if it does not know one. Not tried: `--aot-order`, whose recording step only works on Linux.

@@ -61,6 +61,7 @@ if (platform === "win32") {
 }
 await $`bun ${path.join(root, "check.ts")} ${built} ${path.join(work, "check")}`;
 await $`bun ${path.join(root, "check-update.ts")} ${built} ${path.join(work, "check-update")}`;
+if (platform === "win32") await $`bun ${path.join(root, "check-restart.ts")} ${built} ${path.join(work, "check-restart")}`;
 
 fs.mkdirSync(path.join(root, "dist"), { recursive: true });
 fs.copyFileSync(built, path.join(root, "dist", asset));
