@@ -13,6 +13,8 @@ GitHub Actions builds and publishes it. Users run `ol update`, which downloads t
 - `check-restart.ts`: opens a real session and checks the garbage collector settings, `/restart`, and exit, and on Windows the memory of the parent process.
 - `.github/workflows/build.yml`: every hour, builds the latest omp and publishes it as release `v<omp version>` with a `manifest.json`, which `ol update` reads.
   - It builds each of the six systems on its own kind of machine, because ol cannot be compiled for another system. A release needs all six.
+  - It uses the latest Bun, the same for all six, and names it in the release notes. The tests do not measure a session's memory: if it grows, compare the Bun versions of the releases first.
+  - Actions are pinned to exact commits, because a version tag can be moved to other code. `.github/dependabot.yml` proposes updates as pull requests, which are not built automatically: run the workflow on their branch before merging.
   - GitHub sometimes has no free Mac and cancels that job after 15 minutes, with no log. The next hourly run tries again.
   - Versions already released are skipped. To rebuild one, delete its release and tag, then run the workflow with that version. Installed copies see no new version then: they need `ol update --force`.
   - On other branches it only builds and tests: `gh workflow run build.yml --ref <branch>`.

@@ -37,6 +37,7 @@ jobs:
       actions: read
     outputs:
       version: ${{ steps.check.outputs.version }}
+      bun: ${{ steps.check.outputs.bun }}
       needed: ${{ steps.check.outputs.needed }}
     steps:
       - id: check
@@ -67,11 +68,17 @@ jobs:
               --created ">=$(date -u -d '6 hours ago' +%FT%TZ)" --json databaseId --jq length)
             if [ "$failures" -gt 0 ]; then needed=false; reason="failed less than 6 hours ago"; fi
           fi
-          echo "omp $VERSION, build needed: $needed ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Chosen once, so that every system is built with the same Bun even if a new one comes out meanwhile.
+          bun=$(gh api repos/oven-sh/bun/releases/latest --jq .tag_name)
+          [[ $bun =~ ^bun-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unrecognized Bun version: $bun"; exit 1; }
+          bun=${bun#bun-v}
+          echo "omp $VERSION, Bun $bun, build needed: $needed ($reason)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "bun=$bun" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "needed=$needed" >> "$GITHUB_OUTPUT"
 
   # Runs third-party code, so it gets no permission to publish.
+  # Actions are pinned to exact commits, because a version tag can be moved to other code. Dependabot proposes updates.
   build:
     needs: check
     if: needs.check.outputs.needed == 'true'
@@ -90,18 +97,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-download-url: https://github.com/oven-sh/bun/releases/latest/download/bun-${{ matrix.bun }}.zip
+          bun-download-url: https://github.com/oven-sh/bun/releases/download/bun-v${{ needs.check.outputs.bun }}/bun-${{ matrix.bun }}.zip
 
-      - run: bun build.ts "$VERSION"
+      - run: |
+          [ "$(bun --version)" = "$BUN" ] || { echo "::error::Running Bun $(bun --version) instead of $BUN"; exit 1; }
+          bun build.ts "$VERSION"
         shell: bash
         env:
+          BUN: ${{ needs.check.outputs.bun }}
           VERSION: ${{ needs.check.outputs.version }}
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ol-${{ matrix.target }}
           path: dist/
@@ -116,9 +126,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: ol-*
           path: dist
@@ -129,6 +139,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.check.outputs.version }}
+          BUN: ${{ needs.check.outputs.bun }}
         run: |
           cd dist
           sha256sum ol-* > SHA256SUMS.txt
@@ -139,7 +150,7 @@ jobs:
           cat manifest.json
           cp ../LICENSE .
           cat > "$RUNNER_TEMP/notes.md" <<EOF
-          Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows, macOS, and Linux. Built and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+          Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows, macOS, and Linux. Built with [Bun $BUN](https://github.com/oven-sh/bun/releases/tag/bun-v$BUN) and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
 
           To install it, see the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install). If you already have it, run \`ol update\`.
           EOF
