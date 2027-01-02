@@ -106,6 +106,7 @@ jobs:
       - run: |
           [ "$(bun --version)" = "$BUN" ] || { echo "::error::Running Bun $(bun --version) instead of $BUN"; exit 1; }
           bun build.ts "$VERSION"
+          bun check-install.ts dist/ol-* "$RUNNER_TEMP/check-install"
         shell: bash
         env:
           BUN: ${{ needs.check.outputs.bun }}
@@ -152,10 +153,19 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows, macOS, and Linux. Built with [Bun $BUN](https://github.com/oven-sh/bun/releases/tag/bun-v$BUN) and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
 
-          To install it, see the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install). If you already have it, run \`ol update\`.
+          **To install it**, do not download these files: run one line. If you already have it, run \`ol update\`.
+
+          Windows, in PowerShell:
+          \`\`\`powershell
+          irm https://ayremon.github.io/omp-lite/install.ps1 | iex
+          \`\`\`
+          macOS and Linux:
+          \`\`\`sh
+          curl -fsSL https://ayremon.github.io/omp-lite/install.sh | sh
+          \`\`\`
           EOF
           gh release create "v$VERSION" ol-* SHA256SUMS.txt manifest.json LICENSE \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ol $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "omp-lite $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
   # Keeps one issue open while releases are failing. GitHub emails it to the owner, who is assigned to it.
   report:
@@ -175,7 +185,7 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
           PUBLISHED: ${{ needs.publish.result == 'success' }}
         run: |
-          title="ol could not be released"
+          title="omp-lite could not be released"
           run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           # Not "gh issue list --author": it searches an index that can miss recent issues.
           open=$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq "[.[] | select(.title == \"$title\")][0].number // empty")
@@ -183,7 +193,9 @@ jobs:
             [ -z "$open" ] || gh issue close "$open" --comment "Fixed: ol $VERSION was released by $run_url"
             exit 0
           fi
-          job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")][0].id')
+          job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select((.conclusion == "failure" or .conclusion == "cancelled") and (.steps | length) > 0)][0].id // empty')
+          # A job without steps never got a machine. That passes by itself: the next hourly run tries again.
+          [ -n "$job" ] || { echo "::notice::GitHub had no free machine for a build."; exit 0; }
           log=$RUNNER_TEMP/job.log
           gh api --allow-escape-sequences "repos/$GH_REPO/actions/jobs/$job/logs" | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' | cut -c1-300 > "$log"
           {

@@ -1,9 +1,9 @@
-# ol
+# omp-lite
 
-A low-memory build of [omp](https://github.com/can1357/oh-my-pi), the terminal coding agent, for **Windows, macOS, and Linux**. The name is short for "omp-lite".
+A low-memory build of [omp](https://github.com/can1357/oh-my-pi), the terminal coding agent, for **Windows, macOS, and Linux**. Its command is `ol`.
 
 > [!NOTE]
-> This is an unofficial project. It is not made, supported, or endorsed by the omp authors. Please do not report problems with ol to them.
+> This is an unofficial project. It is not made, supported, or endorsed by the omp authors. Please do not report problems with omp-lite to them.
 
 It compiles omp ahead of time with [Bun](https://bun.sh) and uses a more aggressive garbage collector. In the same simulated session of 40 tool calls:
 
@@ -18,36 +18,23 @@ Memory is the total of all omp processes after the work, averaged over two runs 
 
 ## Install
 
-You do not need the official omp.
-
-### Windows
-
-In PowerShell:
+Windows, in PowerShell:
 
 ```powershell
-$dir = "$env:LOCALAPPDATA\ol"
-$arch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLower()
-New-Item -ItemType Directory -Force $dir | Out-Null
-curl.exe -fL -o "$dir\ol.exe" "https://github.com/ayremon/ol/releases/latest/download/ol-windows-$arch.exe"
-$path = [Environment]::GetEnvironmentVariable('Path', 'User')
-if (($path -split ';') -notcontains $dir) { [Environment]::SetEnvironmentVariable('Path', "$path;$dir", 'User') }
+irm https://ayremon.github.io/omp-lite/install.ps1 | iex
 ```
 
-Open a new terminal and run `ol`.
-
-### macOS and Linux
+macOS and Linux:
 
 ```sh
-mkdir -p ~/.local/bin
-os=$(uname -s | tr 'A-Z' 'a-z')
-arch=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
-curl -fL -o ~/.local/bin/ol "https://github.com/ayremon/ol/releases/latest/download/ol-$os-$arch"
-chmod +x ~/.local/bin/ol
+curl -fsSL https://ayremon.github.io/omp-lite/install.sh | sh
 ```
 
-Run `ol`. If your shell does not find it, add `~/.local/bin` to your `PATH`.
+Then run `ol`. You do not need the official omp.
 
-The executables are not signed by Microsoft or Apple, so Windows may warn you about them and macOS may block them if you download them with a browser. Each release includes their SHA-256 checksums.
+The script picks the build for your computer, verifies its checksum, makes sure that it starts, and adds it to your `PATH`. It installs to `%LOCALAPPDATA%\ol` on Windows and to `~/.local/bin` elsewhere, and needs no administrator rights. Run it again at any time to reinstall.
+
+The executables are not signed by Microsoft or Apple. If you download one from the releases with a browser instead, Windows may warn you about it and macOS may block it.
 
 ## Update
 
@@ -68,8 +55,8 @@ omp's own help and messages still say `omp`. Type `ol` instead: `omp plugin list
 You need [Git](https://git-scm.com), [Bun](https://bun.sh) 1.5 or later, and about 2 GB of free memory.
 
 ```sh
-git clone https://github.com/ayremon/ol.git
-cd ol
+git clone https://github.com/ayremon/omp-lite.git
+cd omp-lite
 bun build.ts
 ```
 

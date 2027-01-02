@@ -1,2 +1,4 @@
 # git apply rejects the patch if its line endings are converted.
 *.patch -text
+# sh rejects scripts with Windows line endings.
+*.sh text eol=lf

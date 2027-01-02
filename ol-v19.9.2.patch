@@ -106,7 +106,7 @@ index 0000000..d8dde7e
 +import { withTimeoutSignal } from "../utils/fetch-timeout";
 +import type { BuildAnswer, BuildHost, BuildSelector, FetchBuildOptions } from "./build-service";
 +
-+const DEFAULT_RELEASES_URL = "https://github.com/ayremon/ol/releases";
++const DEFAULT_RELEASES_URL = "https://github.com/ayremon/omp-lite/releases";
 +
 +/** The ol build for `host`; `OL_RELEASES_URL` replaces the GitHub releases page. */
 +export async function fetchOlBuild(

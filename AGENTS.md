@@ -1,6 +1,6 @@
-# ol
+# omp-lite
 
-Short for "omp-lite", its former name. A low-memory build of [omp](https://github.com/can1357/oh-my-pi) for Windows, macOS, and Linux, on x64 and ARM64: compiled ahead of time by Bun, with a more aggressive garbage collector. Everything works as in omp except old Pi extensions. It does not need omp, but must also work next to it without conflicts.
+The project is omp-lite; the command and its executable are `ol`. A low-memory build of [omp](https://github.com/can1357/oh-my-pi) for Windows, macOS, and Linux, on x64 and ARM64: compiled ahead of time by Bun, with a more aggressive garbage collector. Everything works as in omp except old Pi extensions. It does not need omp, but must also work next to it without conflicts.
 
 GitHub Actions builds and publishes it. Users run `ol update`, which downloads the latest release of this repo.
 
@@ -11,11 +11,15 @@ GitHub Actions builds and publishes it. Users run `ol update`, which downloads t
 - `check.ts`: runs a built executable against a fake model and checks the real tools, `eval`, secret hiding, and subagents. The smoke test misses failures in these.
 - `check-update.ts`: runs `ol update` against fake releases. It must replace only itself, never the official omp.
 - `check-restart.ts`: opens a real session and checks the garbage collector settings, `/restart`, and exit, and on Windows the memory of the parent process.
+- `install.ps1`, `install.sh`: the installers.
+  - `install.ps1` must stay ASCII, and must download with `curl.exe`: `Invoke-WebRequest` measured 1.6 MB/s with its progress bar, against 35 MB/s.
+- `check-install.ts`: runs the installer against a fake release, on GitHub only, because on Windows it changes the user's `PATH`.
+- `site/`, `.github/workflows/pages.yml`: the page at https://ayremon.github.io/omp-lite/, published from `main` together with the installers.
 - `.github/workflows/build.yml`: every hour, builds the latest omp and publishes it as release `v<omp version>` with a `manifest.json`, which `ol update` reads.
   - It builds each of the six systems on its own kind of machine, because ol cannot be compiled for another system. A release needs all six.
   - It uses the latest Bun, the same for all six, and names it in the release notes. The tests do not measure a session's memory: if it grows, compare the Bun versions of the releases first.
   - Actions are pinned to exact commits, because a version tag can be moved to other code. `.github/dependabot.yml` proposes updates as pull requests, which are not built automatically: run the workflow on their branch before merging.
-  - GitHub sometimes has no free Mac and cancels that job after 15 minutes, with no log. The next hourly run tries again.
+  - GitHub sometimes has no free Mac and cancels that job after 15 minutes, with no log. That opens no issue: the next hourly run tries again.
   - Versions already released are skipped. To rebuild one, delete its release and tag, then run the workflow with that version. Installed copies see no new version then: they need `ol update --force`.
   - On other branches it only builds and tests: `gh workflow run build.yml --ref <branch>`.
   - When a release fails, it opens an issue assigned to the owner, or updates the one already open. It closes the issue after the next success.
