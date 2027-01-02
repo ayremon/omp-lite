@@ -9,8 +9,8 @@ if (!source || !scratch) throw new Error("usage: bun check-restart.ts <exe> <scr
 const MAX_PARENT_MB = 10;
 const windows = process.platform === "win32";
 const home = path.resolve(scratch, "home");
-// A copy, so that no other omp-lite process is stopped at the end.
-const exe = path.resolve(scratch, `omp-lite${windows ? ".exe" : ""}`);
+// A copy, so that no other ol process is stopped at the end.
+const exe = path.resolve(scratch, `ol${windows ? ".exe" : ""}`);
 fs.rmSync(scratch, { recursive: true, force: true });
 fs.mkdirSync(path.join(home, ".omp", "agent"), { recursive: true });
 fs.writeFileSync(path.join(home, ".omp", "agent", "config.yml"), "setupVersion: 3\nupdate:\n  auto: false\nstartup:\n  checkUpdate: false\n");
@@ -77,6 +77,6 @@ proc.kill();
 terminal.close();
 
 // The background daemon outlives the session.
-if (windows) Bun.spawnSync(["powershell", "-NoProfile", "-Command", `Get-Process omp-lite -ErrorAction SilentlyContinue | Where-Object Path -eq '${exe}' | Stop-Process -Force`], { env });
+if (windows) Bun.spawnSync(["powershell", "-NoProfile", "-Command", `Get-Process ol -ErrorAction SilentlyContinue | Where-Object Path -eq '${exe}' | Stop-Process -Force`], { env });
 else Bun.spawnSync(["pkill", "-KILL", "-f", exe]);
 process.exit(failed === 0 ? 0 : 1);

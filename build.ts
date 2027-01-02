@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Builds omp-lite for this computer, tests it, and writes it to dist/.
+// Builds ol for this computer, tests it, and writes it to dist/.
 // usage: bun build.ts [omp version]   (default: the latest release)
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -8,12 +8,12 @@ import { $ } from "bun";
 
 const { platform, arch } = process;
 const exeSuffix = platform === "win32" ? ".exe" : "";
-const asset = `omp-lite-${platform === "win32" ? "windows" : platform}-${arch}${exeSuffix}`;
+const asset = `ol-${platform === "win32" ? "windows" : platform}-${arch}${exeSuffix}`;
 const root = import.meta.dir;
 // The real path: on Windows, TEMP can be a short 8.3 path.
-const work = path.join(fs.realpathSync.native(os.tmpdir()), "omp-lite-build");
+const work = path.join(fs.realpathSync.native(os.tmpdir()), "ol-build");
 const src = path.join(work, "src");
-const built = path.join(work, `omp-lite${exeSuffix}`);
+const built = path.join(work, `ol${exeSuffix}`);
 
 let version = process.argv[2];
 if (!version) {
@@ -21,8 +21,8 @@ if (!version) {
 	version = latest.headers.get("location")?.match(/\/v([^/]+)$/)?.[1];
 }
 if (!version || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`Unrecognized omp version: ${version}`);
-const patches = [...new Bun.Glob("omp-lite-*.patch").scanSync({ cwd: root, absolute: true })];
-if (patches.length !== 1) throw new Error(`Expected one omp-lite-*.patch file, found ${patches.length}`);
+const patches = [...new Bun.Glob("ol-*.patch").scanSync({ cwd: root, absolute: true })];
+if (patches.length !== 1) throw new Error(`Expected one ol-*.patch file, found ${patches.length}`);
 
 // An omp shell injects a Bun preload that compiled executables reject.
 delete process.env.BUN_OPTIONS;
@@ -45,7 +45,7 @@ fs.copyFileSync(path.join(work, "package", addonFile), path.join(src, "packages"
 console.log(`== Compiling with Bun ${Bun.version}`);
 await $`bun install --frozen-lockfile`.cwd(src).quiet();
 await $`bun run gen:stats`.cwd(src).quiet();
-await $`bun scripts/build-lowmem.ts ${built}`.cwd(path.join(src, "packages", "coding-agent"));
+await $`bun scripts/build-ol.ts ${built}`.cwd(path.join(src, "packages", "coding-agent"));
 
 if (platform === "darwin") {
 	// Ad hoc, as there is no Apple certificate, with the entitlements of omp's own release.
@@ -63,7 +63,7 @@ await $`${built} --smoke-test`.env(profile);
 if (platform === "win32") {
 	// Task Manager shows this as the process name; without it the executable appears as Bun.
 	const name = (await $`powershell -NoProfile -Command ${`(Get-Item '${built}').VersionInfo.FileDescription`}`.text()).trim();
-	if (name !== "omp-lite") throw new Error(`The executable is named "${name}" instead of omp-lite`);
+	if (name !== "ol") throw new Error(`The executable is named "${name}" instead of ol`);
 }
 await $`bun ${path.join(root, "check.ts")} ${built} ${path.join(work, "check")}`;
 await $`bun ${path.join(root, "check-update.ts")} ${built} ${path.join(work, "check-update")}`;

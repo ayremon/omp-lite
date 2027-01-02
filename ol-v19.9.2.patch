@@ -1,12 +1,12 @@
-diff --git a/packages/coding-agent/scripts/build-lowmem.ts b/packages/coding-agent/scripts/build-lowmem.ts
+diff --git a/packages/coding-agent/scripts/build-ol.ts b/packages/coding-agent/scripts/build-ol.ts
 new file mode 100644
-index 0000000..0b4b57f
+index 0000000..e4a5d05
 --- /dev/null
-+++ b/packages/coding-agent/scripts/build-lowmem.ts
++++ b/packages/coding-agent/scripts/build-ol.ts
 @@ -0,0 +1,66 @@
 +#!/usr/bin/env bun
-+// Builds omp-lite: the release pipeline of compile-binary.ts with Bun's AOT compiler and memory-saving options.
-+// usage: bun scripts/build-lowmem.ts <outfile>
++// Builds ol: the release pipeline of compile-binary.ts with Bun's AOT compiler and memory-saving options.
++// usage: bun scripts/build-ol.ts <outfile>
 +import * as path from "node:path";
 +import { USER_AGENT, VERSION } from "@oh-my-pi/pi-utils/dirs";
 +import { embeddedAddonFiles } from "../../natives/scripts/embed-native";
@@ -16,12 +16,12 @@ index 0000000..0b4b57f
 +import { createJsonParsePlugin } from "./json-parse-plugin";
 +
 +const outfile = process.argv[2];
-+if (!outfile) throw new Error("usage: bun scripts/build-lowmem.ts <outfile>");
++if (!outfile) throw new Error("usage: bun scripts/build-ol.ts <outfile>");
 +const packageDir = path.join(import.meta.dir, "..");
 +const started = performance.now();
 +
 +const output = await Bun.build({
-+	entrypoints: [path.join(packageDir, "src", "lite-entry.ts")],
++	entrypoints: [path.join(packageDir, "src", "ol-entry.ts")],
 +	root: path.join(packageDir, "..", ".."),
 +	external: [...COMPILED_EXTERNAL_DEPENDENCIES],
 +	files: {
@@ -56,9 +56,9 @@ index 0000000..0b4b57f
 +		...(process.platform === "win32" && {
 +			windows: {
 +				icon: path.join(packageDir, "assets", "omp.ico"),
-+				title: "omp-lite",
-+				description: "omp-lite",
-+				publisher: "omp-lite (unofficial)",
++				title: "ol",
++				description: "ol",
++				publisher: "ol (unofficial)",
 +				version: VERSION,
 +				copyright: "MIT License",
 +			},
@@ -71,14 +71,14 @@ index 0000000..0b4b57f
 +console.log(`success=${output.success} logs=${output.logs.length} seconds=${((performance.now() - started) / 1000).toFixed(1)}`);
 +if (!output.success) process.exit(1);
 diff --git a/packages/coding-agent/src/cli/build-service.ts b/packages/coding-agent/src/cli/build-service.ts
-index 4fafe31..2bdf7c4 100644
+index 4fafe31..0b22316 100644
 --- a/packages/coding-agent/src/cli/build-service.ts
 +++ b/packages/coding-agent/src/cli/build-service.ts
 @@ -34,6 +34,7 @@ import {
  	STENCIL_RELEASE_KEYS,
  	verifyBuildManifest,
  } from "./build-manifest";
-+import { fetchLiteBuild } from "./lite-releases";
++import { fetchOlBuild } from "./ol-releases";
  
  export type UpdateChannel = "stable" | "canary";
  
@@ -86,18 +86,18 @@ index 4fafe31..2bdf7c4 100644
  export async function fetchBuild(selector: BuildSelector, options: FetchBuildOptions = {}): Promise<BuildAnswer> {
  	const product = options.product ?? OMP_BUILD;
  	const host = options.host ?? (await currentBuildHost());
-+	if (product === OMP_BUILD) return fetchLiteBuild(selector, host, options);
++	if (product === OMP_BUILD) return fetchOlBuild(selector, host, options);
  	const origin = buildServiceUrl();
  	const timeoutMs = options.timeoutMs ?? BUILD_CHECK_TIMEOUT_MS;
  	const channel = "channel" in selector ? selector.channel : undefined;
-diff --git a/packages/coding-agent/src/cli/lite-releases.ts b/packages/coding-agent/src/cli/lite-releases.ts
+diff --git a/packages/coding-agent/src/cli/ol-releases.ts b/packages/coding-agent/src/cli/ol-releases.ts
 new file mode 100644
-index 0000000..74f0657
+index 0000000..d8dde7e
 --- /dev/null
-+++ b/packages/coding-agent/src/cli/lite-releases.ts
++++ b/packages/coding-agent/src/cli/ol-releases.ts
 @@ -0,0 +1,40 @@
 +/**
-+ * Update source of omp-lite: its own GitHub releases, never omp's builds.
++ * Update source of ol: its own GitHub releases, never omp's builds.
 + *
 + * Each release carries `manifest.json` next to the executables:
 + * `{ "version": "1.2.3", "files": { "<file name>": { "size": 1, "sha256": "<hex>" } } }`.
@@ -106,29 +106,29 @@ index 0000000..74f0657
 +import { withTimeoutSignal } from "../utils/fetch-timeout";
 +import type { BuildAnswer, BuildHost, BuildSelector, FetchBuildOptions } from "./build-service";
 +
-+const DEFAULT_RELEASES_URL = "https://github.com/ayremon/omp-lite/releases";
++const DEFAULT_RELEASES_URL = "https://github.com/ayremon/ol/releases";
 +
-+/** The omp-lite build for `host`; `OMP_LITE_RELEASES_URL` replaces the GitHub releases page. */
-+export async function fetchLiteBuild(
++/** The ol build for `host`; `OL_RELEASES_URL` replaces the GitHub releases page. */
++export async function fetchOlBuild(
 +	selector: BuildSelector,
 +	host: BuildHost,
 +	options: FetchBuildOptions,
 +): Promise<BuildAnswer> {
 +	if ("channel" in selector && selector.channel !== "stable") {
-+		throw new Error("omp-lite has no canary channel. Try `omp-lite update --stable`.");
++		throw new Error("ol has no canary channel. Try `ol update --stable`.");
 +	}
-+	const releases = $env.OMP_LITE_RELEASES_URL || DEFAULT_RELEASES_URL;
++	const releases = $env.OL_RELEASES_URL || DEFAULT_RELEASES_URL;
 +	const url = `${releases}/${"version" in selector ? `download/v${selector.version}` : "latest/download"}/manifest.json`;
 +	const response = await (options.fetchImpl ?? fetch)(url, { signal: withTimeoutSignal(options.timeoutMs ?? 30_000) });
 +	if (!response.ok) throw new Error(`${url} answered ${response.status} ${response.statusText}`);
 +	const manifest: unknown = await response.json();
-+	const name = `omp-lite-${host.asset}${host.windows ? ".exe" : ""}`;
++	const name = `ol-${host.asset}${host.windows ? ".exe" : ""}`;
 +	if (!isRecord(manifest) || typeof manifest.version !== "string" || !isRecord(manifest.files)) {
-+		throw new Error(`Invalid omp-lite manifest at ${url}`);
++		throw new Error(`Invalid ol manifest at ${url}`);
 +	}
 +	const file = manifest.files[name];
 +	if (!isRecord(file) || typeof file.size !== "number" || typeof file.sha256 !== "string") {
-+		throw new Error(`omp-lite ${manifest.version} has no build for this computer (${name})`);
++		throw new Error(`ol ${manifest.version} has no build for this computer (${name})`);
 +	}
 +	return {
 +		version: manifest.version,
@@ -219,14 +219,27 @@ index 4c7a963..f215fcf 100644
  	if (!ompPath) return { ok: false };
  	// A mise shim is a symlink to mise itself, which only acts as omp when run by the
  	// shim's name: follow it to the install, or run an unresolved shim as is.
-diff --git a/packages/coding-agent/src/lite-entry.ts b/packages/coding-agent/src/lite-entry.ts
+diff --git a/packages/coding-agent/src/modes/interactive/update-notice.tsx b/packages/coding-agent/src/modes/interactive/update-notice.tsx
+index b606fa4..fb4095a 100644
+--- a/packages/coding-agent/src/modes/interactive/update-notice.tsx
++++ b/packages/coding-agent/src/modes/interactive/update-notice.tsx
+@@ -10,7 +10,7 @@ import { bold } from "@oh-my-pi/pi-tui/theme/theme";
+ import { AnsiText } from "../../ui/transcript/ansi-text";
+ import { Notice } from "../../ui/transcript/messages/notices";
+ 
+-const UPDATE_COMMAND = "omp update";
++const UPDATE_COMMAND = "ol update";
+ 
+ export function UpdateNotice(props: { readonly version: string }): JSXNode {
+ 	const prefix = `New version ${props.version} is available. Run: `;
+diff --git a/packages/coding-agent/src/ol-entry.ts b/packages/coding-agent/src/ol-entry.ts
 new file mode 100644
-index 0000000..f9e5bf9
+index 0000000..0fba522
 --- /dev/null
-+++ b/packages/coding-agent/src/lite-entry.ts
++++ b/packages/coding-agent/src/ol-entry.ts
 @@ -0,0 +1,44 @@
 +/**
-+ * Entry point of omp-lite. It makes sure that the session starts with the garbage collector settings
++ * Entry point of ol. It makes sure that the session starts with the garbage collector settings
 + * in {@link LOW_MEMORY_ENV}, before `./cli` loads the program.
 + *
 + * Linux and macOS: this process replaces itself with a copy that has them, so there is no second
@@ -269,21 +282,8 @@ index 0000000..f9e5bf9
 +	// Synchronous: worker threads must attach their inbox before this module finishes.
 +	require("./cli");
 +}
-diff --git a/packages/coding-agent/src/modes/interactive/update-notice.tsx b/packages/coding-agent/src/modes/interactive/update-notice.tsx
-index b606fa4..89813d7 100644
---- a/packages/coding-agent/src/modes/interactive/update-notice.tsx
-+++ b/packages/coding-agent/src/modes/interactive/update-notice.tsx
-@@ -10,7 +10,7 @@ import { bold } from "@oh-my-pi/pi-tui/theme/theme";
- import { AnsiText } from "../../ui/transcript/ansi-text";
- import { Notice } from "../../ui/transcript/messages/notices";
- 
--const UPDATE_COMMAND = "omp update";
-+const UPDATE_COMMAND = "omp-lite update";
- 
- export function UpdateNotice(props: { readonly version: string }): JSXNode {
- 	const prefix = `New version ${props.version} is available. Run: `;
 diff --git a/packages/utils/src/dirs.ts b/packages/utils/src/dirs.ts
-index 425d28a..dd91081 100644
+index 425d28a..29756fb 100644
 --- a/packages/utils/src/dirs.ts
 +++ b/packages/utils/src/dirs.ts
 @@ -823,7 +823,7 @@ export function getDebugSignalDir(): string {
@@ -291,7 +291,7 @@ index 425d28a..dd91081 100644
   */
  export function getUpdateStateDir(): string {
 -	return dirs.rootSubdir("update", "state");
-+	return dirs.rootSubdir("update-lite", "state");
++	return dirs.rootSubdir("update-ol", "state");
  }
  
  /**

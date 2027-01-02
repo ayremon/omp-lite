@@ -1,4 +1,4 @@
-# Every hour, builds and tests omp-lite for the latest omp and publishes it, unless it is already published.
+# Every hour, builds and tests ol for the latest omp and publishes it, unless it is already published.
 # On other branches it only builds and tests.
 name: Build and release
 
@@ -84,7 +84,7 @@ jobs:
           - { target: windows-x64, os: windows-2025, bun: windows-x64-baseline }
           - { target: linux-arm64, os: ubuntu-24.04-arm, bun: linux-aarch64 }
           - { target: linux-x64, os: ubuntu-24.04, bun: linux-x64-baseline }
-          - { target: darwin-arm64, os: macos-15, bun: darwin-aarch64 }
+          - { target: darwin-arm64, os: macos-26, bun: darwin-aarch64 }
           - { target: darwin-x64, os: macos-15-intel, bun: darwin-x64 }
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
@@ -103,7 +103,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: omp-lite-${{ matrix.target }}
+          name: ol-${{ matrix.target }}
           path: dist/
           if-no-files-found: error
           retention-days: 1
@@ -120,7 +120,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: omp-lite-*
+          pattern: ol-*
           path: dist
           merge-multiple: true
 
@@ -131,9 +131,9 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
         run: |
           cd dist
-          sha256sum omp-lite-* > SHA256SUMS.txt
-          # Read by "omp-lite update".
-          for file in omp-lite-*; do
+          sha256sum ol-* > SHA256SUMS.txt
+          # Read by "ol update".
+          for file in ol-*; do
             jq -n --arg name "$file" --argjson size "$(stat -c %s "$file")" --arg sha256 "$(sha256sum "$file" | cut -d' ' -f1)" '{($name): {$size, $sha256}}'
           done | jq -s --arg version "$VERSION" '{$version, files: add}' > manifest.json
           cat manifest.json
@@ -141,10 +141,10 @@ jobs:
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Unofficial low-memory build of [omp $VERSION](https://github.com/can1357/oh-my-pi/releases/tag/v$VERSION) for Windows, macOS, and Linux. Built and tested by [GitHub Actions]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
 
-          To install it, see the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install). If you already have it, run \`omp-lite update\`.
+          To install it, see the [README]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY#install). If you already have it, run \`ol update\`.
           EOF
-          gh release create "v$VERSION" omp-lite-* SHA256SUMS.txt manifest.json LICENSE \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "omp-lite $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" ol-* SHA256SUMS.txt manifest.json LICENSE \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ol $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
 
   # Keeps one issue open while releases are failing. GitHub emails it to the owner, who is assigned to it.
   report:
@@ -164,22 +164,22 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
           PUBLISHED: ${{ needs.publish.result == 'success' }}
         run: |
-          title="omp-lite could not be released"
+          title="ol could not be released"
           run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
           # Not "gh issue list --author": it searches an index that can miss recent issues.
           open=$(gh api "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" --jq "[.[] | select(.title == \"$title\")][0].number // empty")
           if [ "$PUBLISHED" = true ]; then
-            [ -z "$open" ] || gh issue close "$open" --comment "Fixed: omp-lite $VERSION was released by $run_url"
+            [ -z "$open" ] || gh issue close "$open" --comment "Fixed: ol $VERSION was released by $run_url"
             exit 0
           fi
           job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")][0].id')
           log=$RUNNER_TEMP/job.log
           gh api --allow-escape-sequences "repos/$GH_REPO/actions/jobs/$job/logs" | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' | cut -c1-300 > "$log"
           {
-            echo "Building omp-lite for omp ${VERSION:-(unknown version)} failed: $run_url"
+            echo "Building ol for omp ${VERSION:-(unknown version)} failed: $run_url"
             echo
             echo "The last release still works. The build is retried every 6 hours, and this issue closes by itself once a release succeeds."
-            echo "If the log says \`patch does not apply\`, omp changed the code that omp-lite patches: see \"When the patch no longer applies\" in AGENTS.md."
+            echo "If the log says \`patch does not apply\`, omp changed the code that ol patches: see \"When the patch no longer applies\" in AGENTS.md."
             echo
             echo '```'
             grep -B 35 '##\[error\]Process completed' "$log" || tail -n 35 "$log"
